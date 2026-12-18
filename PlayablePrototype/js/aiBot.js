@@ -1,9 +1,9 @@
 import * as THREE from "../vendor/three.module.min.js";
 
 const DIFFICULTY_PRESETS = {
-  chill: { spreadDeg: 5.5, reactionDelay: 0.72, chargeMin: 0.25, chargeMax: 0.65, leadFactor: 0.45 },
-  normal: { spreadDeg: 3.1, reactionDelay: 0.42, chargeMin: 0.35, chargeMax: 0.85, leadFactor: 0.72 },
-  sharp: { spreadDeg: 1.6, reactionDelay: 0.22, chargeMin: 0.55, chargeMax: 0.98, leadFactor: 0.90 },
+  chill: { spreadDeg: 9.8, reactionDelay: 1.15, chargeMin: 0.20, chargeMax: 0.55, leadFactor: 0.25 },
+  normal: { spreadDeg: 6.2, reactionDelay: 0.78, chargeMin: 0.30, chargeMax: 0.72, leadFactor: 0.48 },
+  sharp: { spreadDeg: 3.2, reactionDelay: 0.42, chargeMin: 0.48, chargeMax: 0.90, leadFactor: 0.75 },
 };
 
 export class AIBotController {

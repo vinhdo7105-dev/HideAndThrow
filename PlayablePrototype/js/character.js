@@ -189,6 +189,21 @@ export class StylizedCharacter {
     this.hitFaceTimer = 0;
     this.koTilt = 0;
     this.currentExpression = "normal";
+    this.gkReadyStance = false;
+    this.gkDiveTimer = 0;
+    this.gkDiveDir = 0;
+    this.gkDiveRoll = 0;
+    this.catchWindowTimer = 0;
+    this.catchCooldown = 0;
+    this.isMatchLeader = false;
+    this.meleeTimer = 0;
+    this.meleeCooldown = 0;
+    this.meleeComboStep = 0; // 1 = Left Jab, 2 = Right Cross, 3 = Uppercut Finisher
+    this.meleeComboWindow = 0;
+    this.stunTimer = 0;
+    // Reusable scratch vectors to eliminate per-frame GC allocations!
+    this._tmpHVel = new THREE.Vector3();
+    this._tmpAccel = new THREE.Vector3();
 
     // Build 3D hierarchy
     this.root = new THREE.Group();
@@ -251,6 +266,41 @@ export class StylizedCharacter {
     );
     this.shieldMesh.add(shieldWire);
     this.root.add(this.shieldMesh);
+
+    // Perfect Catch / Deflect Front Ring Aura (Knockout City-inspired parry!)
+    this.catchAura = new THREE.Mesh(
+      new THREE.TorusGeometry(0.55, 0.055, 10, 24),
+      new THREE.MeshBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.9 })
+    );
+    this.catchAura.position.set(0, 1.05, 0.58);
+    this.catchAura.visible = false;
+    this.scaleRoot.add(this.catchAura);
+
+    // Floating Golden Leader Crown (visible above current #1 leader in FFA!)
+    this.leaderCrown = new THREE.Mesh(
+      new THREE.ConeGeometry(0.20, 0.24, 5),
+      new THREE.MeshStandardMaterial({
+        color: 0xfacc15,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.45,
+        roughness: 0.3,
+        metalness: 0.4,
+      })
+    );
+    this.leaderCrown.rotation.x = Math.PI;
+    this.leaderCrown.position.set(0, 0.62, 0);
+    this.leaderCrown.visible = false;
+    this.headPivot.add(this.leaderCrown);
+
+    // Melee Fist Impact Flash Ring (visible briefly on punch!)
+    this.meleeArcMesh = new THREE.Mesh(
+      new THREE.RingGeometry(0.22, 0.42, 16, 1, -Math.PI * 0.4, Math.PI * 0.8),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, side: THREE.DoubleSide, transparent: true, opacity: 0.9 })
+    );
+    this.meleeArcMesh.position.set(0, 1.05, 0.78);
+    this.meleeArcMesh.rotation.x = Math.PI * 0.5;
+    this.meleeArcMesh.visible = false;
+    this.scaleRoot.add(this.meleeArcMesh);
 
     this.faceCanvas = document.createElement("canvas");
     this.faceCanvas.width = 256;
@@ -385,6 +435,26 @@ export class StylizedCharacter {
 
     this._setExpression(this.currentExpression, true);
     this._rebuildHat(this.preset.hat || "headband");
+  }
+
+  equipGoalkeeperGloves(colorHex = "#FFFFFF", cuffHex = "#0F172A") {
+    const gloveMat = new THREE.MeshStandardMaterial({
+      color: colorHex,
+      emissive: colorHex,
+      emissiveIntensity: 0.14,
+      roughness: 0.45,
+    });
+    const cuffMat = new THREE.MeshStandardMaterial({ color: cuffHex, roughness: 0.6 });
+    for (const pivot of [this.leftArmPivot, this.rightArmPivot]) {
+      const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.088, 0.09, 10), cuffMat);
+      cuff.position.y = -0.31;
+      pivot.add(cuff);
+      const mitt = new THREE.Mesh(new THREE.SphereGeometry(0.145, 12, 10), gloveMat);
+      mitt.scale.set(1.08, 1.18, 0.85);
+      mitt.position.y = -0.41;
+      mitt.castShadow = true;
+      pivot.add(mitt);
+    }
   }
 
   _rebuildHat(hatType) {
@@ -583,6 +653,15 @@ export class StylizedCharacter {
     if (this.markTimer > 0) this.markTimer = Math.max(0, this.markTimer - dt);
     if (this.empowerTimer > 0) this.empowerTimer = Math.max(0, this.empowerTimer - dt);
     if (this.empowerCooldown > 0) this.empowerCooldown = Math.max(0, this.empowerCooldown - dt);
+    if (this.catchWindowTimer > 0) this.catchWindowTimer = Math.max(0, this.catchWindowTimer - dt);
+    if (this.catchCooldown > 0) this.catchCooldown = Math.max(0, this.catchCooldown - dt);
+    if (this.meleeTimer > 0) this.meleeTimer = Math.max(0, this.meleeTimer - dt);
+    if (this.meleeCooldown > 0) this.meleeCooldown = Math.max(0, this.meleeCooldown - dt);
+    if (this.meleeComboWindow > 0) {
+      this.meleeComboWindow = Math.max(0, this.meleeComboWindow - dt);
+      if (this.meleeComboWindow <= 0) this.meleeComboStep = 0;
+    }
+    if (this.stunTimer > 0) this.stunTimer = Math.max(0, this.stunTimer - dt);
 
     if (!this.alive) {
       this.respawnTimer = Math.max(0, this.respawnTimer - dt);
@@ -598,6 +677,9 @@ export class StylizedCharacter {
     }
     if (this.isCharging) {
       maxSpeed *= this.constants.player.chargeMoveSpeedMultiplier;
+    }
+    if (this.stunTimer > 0) {
+      maxSpeed *= 0.28;
     }
 
     const desiredVx = moveDirWorld.x * maxSpeed;
@@ -670,9 +752,19 @@ export class StylizedCharacter {
       this.empowerAura.visible = false;
       this.shieldMesh.visible = false;
       this.scopeGlint.visible = false;
+      if (this.catchAura) this.catchAura.visible = false;
+      if (this.leaderCrown) this.leaderCrown.visible = false;
+      if (this.meleeArcMesh) this.meleeArcMesh.visible = false;
       return;
     }
-    this.scaleRoot.rotation.set(0, 0, 0);
+
+    // Goalkeeper full-stretch sideways dive roll animation
+    if (this.gkDiveTimer > 0) {
+      this.gkDiveTimer = Math.max(0, this.gkDiveTimer - dt);
+    }
+    const targetDiveRoll = this.gkDiveTimer > 0 ? this.gkDiveDir * 0.98 : 0;
+    this.gkDiveRoll = THREE.MathUtils.lerp(this.gkDiveRoll, targetDiveRoll, 1 - Math.exp(-16 * dt));
+    this.scaleRoot.rotation.set(0, 0, this.gkDiveRoll);
 
     // Shield dome & AWP scope glint visuals
     if (this.shieldTimer > 0) {
@@ -683,6 +775,30 @@ export class StylizedCharacter {
       this.shieldMesh.visible = false;
     }
     this.scopeGlint.visible = !!this.scopeActive;
+    if (this.catchAura) {
+      this.catchAura.visible = this.catchWindowTimer > 0;
+      if (this.catchAura.visible) {
+        this.catchAura.rotation.z += dt * 10;
+        const sc = 0.92 + Math.sin(performance.now() * 0.025) * 0.12;
+        this.catchAura.scale.setScalar(sc);
+      }
+    }
+    if (this.leaderCrown) {
+      this.leaderCrown.visible = !!this.isMatchLeader;
+      if (this.leaderCrown.visible) {
+        this.leaderCrown.rotation.y += dt * 2.2;
+        this.leaderCrown.position.y = 0.62 + Math.sin(performance.now() * 0.005) * 0.05;
+      }
+    }
+    if (this.meleeArcMesh) {
+      this.meleeArcMesh.visible = this.meleeTimer > 0.04;
+      if (this.meleeArcMesh.visible) {
+        const prog = 1 - this.meleeTimer / 0.22;
+        this.meleeArcMesh.scale.setScalar(0.8 + prog * 0.95);
+        this.meleeArcMesh.material.opacity = Math.max(0, 0.95 - prog * 0.9);
+        this.meleeArcMesh.material.color.setHex(this.meleeComboStep === 3 ? 0xf97316 : 0xfde047);
+      }
+    }
 
     // Hit flash & spawn protection blink
     if (this.hitFlashTimer > 0) {
@@ -714,14 +830,14 @@ export class StylizedCharacter {
     if (showcaseOverride === "peekR") targetPeek = 1;
     this.peekAlpha = THREE.MathUtils.lerp(this.peekAlpha, targetPeek, 1 - Math.exp(-14 * dt));
 
-    // Acceleration-driven Lean (just volleyball snappy body language)
-    const hVel = new THREE.Vector3(this.velocity.x, 0, this.velocity.z);
+    // Acceleration-driven Lean (zero per-frame Vector3 allocation!)
+    const hVel = this._tmpHVel.set(this.velocity.x, 0, this.velocity.z);
     let speed = hVel.length();
     if (showcaseOverride === "run") speed = this.constants.player.walkSpeedMps;
     const speedRatio = THREE.MathUtils.clamp(speed / this.constants.player.walkSpeedMps, 0, 1);
 
     const safeDt = Math.max(dt, 0.008);
-    const accelWorld = new THREE.Vector3().subVectors(hVel, this.prevHorizVel).divideScalar(safeDt);
+    const accelWorld = this._tmpAccel.subVectors(hVel, this.prevHorizVel).divideScalar(safeDt);
     this.prevHorizVel.copy(hVel);
 
     // Transform accel into character local space (forward = +Z, right = -X in Three.js yaw)
@@ -757,7 +873,11 @@ export class StylizedCharacter {
       this.throwReleasePulse = Math.max(0, this.throwReleasePulse - dt * 5.2);
     }
 
-    const torsoTwistY = -effectiveCharge * 0.58 + this.throwReleasePulse * 0.68;
+    const meleeTwist =
+      this.meleeTimer > 0
+        ? (this.meleeComboStep === 1 ? -0.75 : this.meleeComboStep === 2 ? 0.85 : 1.15) * (this.meleeTimer / 0.22)
+        : 0;
+    const torsoTwistY = -effectiveCharge * 0.58 + this.throwReleasePulse * 0.68 + meleeTwist;
     const crouchPitch = this.crouchAlpha * 0.26;
 
     this.pelvisPivot.position.set(peekSideX, basePelvisY + runBounce, 0);
@@ -778,26 +898,55 @@ export class StylizedCharacter {
     this.leftLegPivot.rotation.set(legSwing - this.crouchAlpha * 0.55, 0, 0);
     this.rightLegPivot.rotation.set((!this.onGround ? -0.45 : -legSwing) - this.crouchAlpha * 0.55, 0, 0);
 
-    // Procedural Arms (Idle/Run swing -> High Back Windup -> Snappy Forward Whip)
-    const leftArmPitch = effectiveCharge > 0.04
-      ? THREE.MathUtils.lerp(-0.2, -1.25, effectiveCharge)
-      : -legSwing * 0.65;
-    this.leftArmPivot.rotation.set(leftArmPitch, 0, 0.16 + effectiveCharge * 0.25);
+    // Procedural Arms (Melee Punch -> Catch Stance -> GK Dive/Spread -> Idle/Run swing -> Windup -> Throw)
+    if (this.meleeTimer > 0) {
+      const punch = Math.min(1, this.meleeTimer / 0.20);
+      if (this.meleeComboStep === 1) {
+        // Left Jab straight forward
+        this.leftArmPivot.rotation.set(-1.75 * punch, 0, 0.12);
+        this.rightArmPivot.rotation.set(0.45, 0, -0.32);
+      } else if (this.meleeComboStep === 2) {
+        // Right Cross straight forward
+        this.leftArmPivot.rotation.set(0.45, 0, 0.32);
+        this.rightArmPivot.rotation.set(-1.85 * punch, 0, -0.12);
+      } else {
+        // Combo 3: Explosive Double Uppercut!
+        this.leftArmPivot.rotation.set(-2.45 * punch, 0, 0.25);
+        this.rightArmPivot.rotation.set(-2.45 * punch, 0, -0.25);
+      }
+    } else if (this.catchWindowTimer > 0) {
+      // Both hands snapped forward ready to catch incoming rock!
+      this.leftArmPivot.rotation.set(-1.55, 0, -0.25);
+      this.rightArmPivot.rotation.set(-1.55, 0, 0.25);
+    } else if (this.gkDiveTimer > 0) {
+      // Full-stretch diving arms reaching high & wide!
+      this.leftArmPivot.rotation.set(-2.55, 0, 0.48);
+      this.rightArmPivot.rotation.set(-2.55, 0, -0.48);
+    } else if (this.gkReadyStance) {
+      // Classic Handball Goalkeeper Star-Spread defensive stance!
+      this.leftArmPivot.rotation.set(-0.55, 0, 1.15);
+      this.rightArmPivot.rotation.set(-0.55, 0, -1.15);
+    } else {
+      const leftArmPitch = effectiveCharge > 0.04
+        ? THREE.MathUtils.lerp(-0.2, -1.25, effectiveCharge)
+        : -legSwing * 0.65;
+      this.leftArmPivot.rotation.set(leftArmPitch, 0, 0.16 + effectiveCharge * 0.25);
 
-    let rightArmPitch = legSwing * 0.65;
-    let rightArmRoll = -0.16;
-    if (this.throwReleasePulse > 0.04) {
-      // Snappy forward whip follow-through toward +Z!
-      rightArmPitch = THREE.MathUtils.lerp(-0.4, -1.85, this.throwReleasePulse);
-      rightArmRoll = -0.22;
-    } else if (effectiveCharge > 0.04) {
-      // High over-the-shoulder windup toward -Z & +Y (super readable to opponents!)
-      rightArmPitch = THREE.MathUtils.lerp(0.65, 2.45, effectiveCharge);
-      rightArmRoll = -0.35;
-    } else if (this.rocks > 0) {
-      rightArmPitch = -0.45 + legSwing * 0.22;
+      let rightArmPitch = legSwing * 0.65;
+      let rightArmRoll = -0.16;
+      if (this.throwReleasePulse > 0.04) {
+        // Snappy forward whip follow-through toward +Z!
+        rightArmPitch = THREE.MathUtils.lerp(-0.4, -1.85, this.throwReleasePulse);
+        rightArmRoll = -0.22;
+      } else if (effectiveCharge > 0.04) {
+        // High over-the-shoulder windup toward -Z & +Y (super readable to opponents!)
+        rightArmPitch = THREE.MathUtils.lerp(0.65, 2.45, effectiveCharge);
+        rightArmRoll = -0.35;
+      } else if (this.rocks > 0) {
+        rightArmPitch = -0.45 + legSwing * 0.22;
+      }
+      this.rightArmPivot.rotation.set(rightArmPitch, 0, rightArmRoll);
     }
-    this.rightArmPivot.rotation.set(rightArmPitch, 0, rightArmRoll);
 
     // Held rock visual indicator, Full-Power glow & Universal Empower Aura
     const isEmpowered = this.empowerTimer > 0;

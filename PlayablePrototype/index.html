@@ -54,8 +54,8 @@
 
     <div class="lobby-card">
       <div class="badge-row">
-        <span class="pill pill-accent">v1 PLAYABLE PROTOTYPE</span>
-        <span class="pill">4-PLAYER FFA · CS SOLO COVER MAP</span>
+        <span class="pill pill-accent">v3 PRO ARCADE EDITION</span>
+        <span class="pill">ĐỠ ĐÁ · NÉM XOÁY · CHUYỀN LÊN LỰC · NHỬ GK</span>
       </div>
       <h1>HIDE <span class="amp">&amp;</span> THROW</h1>
       <p class="subtitle">
@@ -66,6 +66,34 @@
       <div class="mode-tabs">
         <button id="tab-offline" class="mode-tab active">Chơi với Bot (Offline)</button>
         <button id="tab-online" class="mode-tab">Chơi Online (Tối đa 4P)</button>
+      </div>
+
+      <!-- Map & Game Mode Selector -->
+      <div class="custom-block map-selector-block">
+        <label>Chọn Map &amp; Chế Độ Chơi (3 Bản Đồ)</label>
+        <div id="map-cards" class="map-grid map-grid-3">
+          <button type="button" class="map-card active" data-map="arena">
+            <span class="map-card-icon">🪨</span>
+            <div class="map-card-info">
+              <div class="map-card-title">Đấu Trường Đá</div>
+              <div class="map-card-sub">FFA 4P · Nấp thùng · Power-Up</div>
+            </div>
+          </button>
+          <button type="button" class="map-card" data-map="neon">
+            <span class="map-card-icon">🚀</span>
+            <div class="map-card-info">
+              <div class="map-card-title">Bệ Phóng <span class="map-new-badge badge-cyan">MỚI</span></div>
+              <div class="map-card-sub">FFA Neon · Bệ phóng bay cao</div>
+            </div>
+          </button>
+          <button type="button" class="map-card" data-map="handball">
+            <span class="map-card-icon">🤾</span>
+            <div class="map-card-info">
+              <div class="map-card-title">Bóng Ném <span class="map-new-badge">3v3</span></div>
+              <div class="map-card-sub">Arcade · Bóng Lửa · Đổi Cam C</div>
+            </div>
+          </button>
+        </div>
       </div>
 
       <div class="custom-grid">
@@ -150,13 +178,12 @@
       <div class="mini-controls">
         <span><b>WASD</b> Di chuyển</span>
         <span><b>Space</b> Nhảy</span>
-        <span><b>C / Ctrl</b> Cúi nấp</span>
-        <span><b>Q / E</b> Nghiêng Peek</span>
-        <span><b>V</b> Đổi vai</span>
+        <span><b>G / LMB hết đá</b> Đấm Combo 3 Đòn 🥊</span>
+        <span><b>Q/E + LMB</b> Ném Xoáy 🌀</span>
+        <span><b>RMB / X</b> Đỡ Đá 🛡️ / Nhử GK 🎭</span>
         <span><b>F</b> Kỹ năng</span>
-        <span><b>Giữ LMB</b> Gồng &amp; Ném đá</span>
-        <span><b>RMB</b> Hủy ném / Scope</span>
-        <span><b>F1</b> Bảng tinh chỉnh</span>
+        <span><b>Shift</b> Cường hóa / Lướt</span>
+        <span><b>C</b> Cúi nấp / Đổi Cam Bóng Ném</span>
       </div>
     </div>
   </div>
@@ -261,6 +288,60 @@
       <span class="online-dot"></span>
       <span id="online-hud-text">ONLINE · PHÒNG SOLO · 1/4</span>
       <button id="btn-hud-copy-invite" class="hud-copy-btn">Copy Link Mời</button>
+    </div>
+
+    <!-- Top-Center Handball Scorebug & Match Clock -->
+    <div id="hb-scoreboard" class="hidden">
+      <div class="hb-team hb-blue">
+        <span class="hb-team-tag">ĐỘI XANH</span>
+        <span id="hb-score-blue" class="hb-score">0</span>
+      </div>
+      <div class="hb-center-meta">
+        <div id="hb-clock" class="hb-clock">03:00</div>
+        <div id="hb-target" class="hb-target">CHẠM 7 BÀN</div>
+      </div>
+      <div class="hb-team hb-red">
+        <span id="hb-score-red" class="hb-score">0</span>
+        <span class="hb-team-tag">ĐỘI ĐỎ</span>
+      </div>
+    </div>
+
+    <!-- Top-Center Handball Goal / Whistle Banner -->
+    <div id="hb-banner" class="hidden">VÀO! GOAL!</div>
+
+    <!-- Off-Screen Ball Direction Guide (prevents dizzy camera searching!) -->
+    <div id="hb-ball-guide" class="hidden">⬅️ BÓNG BÊN TRÁI</div>
+
+    <!-- Active Power-Up Buff Pill -->
+    <div id="powerup-buff-hud" class="hidden">⚡ TURBO 6s</div>
+
+    <!-- Incoming Rock Catch Alert (Knockout City-style parry prompt!) -->
+    <div id="catch-alert-hud" class="hidden">⚠️ ĐỠ ĐÁ! NHẤN CHUỘT PHẢI (RMB)</div>
+
+    <!-- Live 2D Tactical Minimap / Radar -->
+    <div id="minimap-wrap">
+      <canvas id="minimap-canvas" width="148" height="148"></canvas>
+      <div id="minimap-label">RADAR</div>
+    </div>
+
+    <!-- Bottom-Left Handball Arcade Status Panel -->
+    <div id="hb-status-panel" class="hidden">
+      <div class="hb-poss-row">
+        <span class="hb-poss-label">BÓNG:</span>
+        <span id="hb-holder-name" class="hb-holder-name">Bóng tự do</span>
+        <span id="hb-overcharge-badge" class="hb-overcharge-badge hidden">⚡ CẤP 1</span>
+      </div>
+      <div class="hb-rule-row">
+        <span class="stat-label">LƯỚT</span>
+        <div class="hb-hold-track"><div id="hb-hold-fill"></div></div>
+        <span id="hb-hold-text" class="hb-hold-text">SẴN SÀNG</span>
+      </div>
+      <div id="hb-context-hint" class="hb-context-hint">Nhấn/Giữ LMB: Ném gôn · SPACE+LMB: Siêu Ném ⚡</div>
+      <div class="hb-actions-row">
+        <span id="hb-act-dribble" class="hb-act-badge">SHIFT · Tăng tốc</span>
+        <span id="hb-act-pass" class="hb-act-badge">RMB / E · Chuyền / Xin bóng</span>
+        <span id="hb-act-steal" class="hb-act-badge">F / LMB · Cướp bóng</span>
+      </div>
     </div>
 
     <!-- Top-Right 4P FFA Scoreboard -->

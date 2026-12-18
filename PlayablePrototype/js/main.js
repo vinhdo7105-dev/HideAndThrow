@@ -1,5 +1,8 @@
 import * as THREE from "../vendor/three.module.min.js";
 import { Arena } from "./arena.js";
+import { HandballArena, HandballMatchController } from "./handballMode.js";
+import { TacticalMinimap } from "./minimap.js";
+import { PowerUpSystem } from "./powerupSystem.js";
 import { StylizedCharacter } from "./character.js";
 import { RockSystem } from "./rockSystem.js";
 import { AIBotController } from "./aiBot.js";
@@ -27,6 +30,21 @@ class HideAndThrowGame {
   constructor() {
     this.constants = null;
     this.arenaData = null;
+    this.neonArenaData = null;
+    this.handballData = null;
+    this.selectedMap = "arena"; // "arena" | "neon" | "handball"
+    this.classicArena = null;
+    this.neonArena = null;
+    this.handballArena = null;
+    this.handball = null;
+    this.minimap = null;
+    this.powerups = null;
+    this.playerKillStreak = 0;
+    this._minimapAccum = 0;
+    this._hudCache = {};
+    this._tmpProj = new THREE.Vector3();
+    this._tmpZero = new THREE.Vector3();
+    this._tmpMoveWorld = new THREE.Vector3();
     this.sound = new SoundFX();
     this.net = new NetClient();
     this.auth = new AuthClient();
@@ -59,6 +77,11 @@ class HideAndThrowGame {
     this.pointerLocked = false;
     this.shoulderSign = 1; // +1 right shoulder, -1 left shoulder
     this.smoothShoulder = 1;
+    this.smoothCamPos = null;
+    this.smoothLookAt = null;
+    this.smoothArmDist = 4.55;
+    this.smoothPlayerY = 0;
+    this.rockRegenTimer = 0;
     this.cameraShake = 0;
     this.hitStopTimer = 0;
     this.fullChargeDingPlayed = false;
@@ -105,6 +128,29 @@ class HideAndThrowGame {
       colorSwatches: document.getElementById("color-swatches"),
       hatButtons: document.getElementById("hat-buttons"),
       heroCards: document.getElementById("hero-cards"),
+      mapCards: document.getElementById("map-cards"),
+      scoreboard: document.getElementById("scoreboard"),
+      statusPanel: document.getElementById("status-panel"),
+      skillsDock: document.getElementById("skills-dock"),
+      hbScoreboard: document.getElementById("hb-scoreboard"),
+      hbScoreBlue: document.getElementById("hb-score-blue"),
+      hbScoreRed: document.getElementById("hb-score-red"),
+      hbClock: document.getElementById("hb-clock"),
+      hbTarget: document.getElementById("hb-target"),
+      hbBanner: document.getElementById("hb-banner"),
+      hbBallGuide: document.getElementById("hb-ball-guide"),
+      powerupBuffHud: document.getElementById("powerup-buff-hud"),
+      catchAlertHud: document.getElementById("catch-alert-hud"),
+      hbOverchargeBadge: document.getElementById("hb-overcharge-badge"),
+      minimapCanvas: document.getElementById("minimap-canvas"),
+      hbStatusPanel: document.getElementById("hb-status-panel"),
+      hbHolderName: document.getElementById("hb-holder-name"),
+      hbContextHint: document.getElementById("hb-context-hint"),
+      hbHoldFill: document.getElementById("hb-hold-fill"),
+      hbHoldText: document.getElementById("hb-hold-text"),
+      hbActDribble: document.getElementById("hb-act-dribble"),
+      hbActPass: document.getElementById("hb-act-pass"),
+      hbActSteal: document.getElementById("hb-act-steal"),
       skillPanel: document.getElementById("skill-panel"),
       skillIcon: document.getElementById("skill-icon"),
       skillName: document.getElementById("skill-name"),
@@ -216,16 +262,27 @@ class HideAndThrowGame {
   }
 
   async init() {
-    const [constRes, arenaRes] = await Promise.all([
+    const [constRes, arenaRes, neonRes, hbRes] = await Promise.all([
       fetch("/Shared/game_constants.json"),
       fetch("/Shared/arena_layout.json"),
+      fetch("/Shared/neon_arena_layout.json"),
+      fetch("/Shared/handball_layout.json"),
     ]);
     this.constants = await constRes.json();
     this.arenaData = await arenaRes.json();
+    this.neonArenaData = await neonRes.json();
+    this.handballData = await hbRes.json();
 
     this._initRenderer();
-    this.arena = new Arena(this.scene, this.arenaData, this.constants);
+    this.classicArena = new Arena(this.scene, this.arenaData, this.constants, { buildSky: true });
+    this.neonArena = new Arena(this.scene, this.neonArenaData, this.constants, { buildSky: false });
+    this.neonArena.setVisible(false);
+    this.handballArena = new HandballArena(this.scene, this.handballData, this.constants);
+    this.arena = this.classicArena;
     this.rockSystem = new RockSystem(this.scene, this.constants, this.arena);
+    this.handball = new HandballMatchController(this, this.handballArena, this.handballData, this.constants);
+    this.minimap = new TacticalMinimap(this.dom.minimapCanvas);
+    this.powerups = new PowerUpSystem(this.scene);
 
     this.meta.setOnProfileSave((profile) => {
       if (this.auth.isLoggedIn()) {
@@ -268,7 +325,7 @@ class HideAndThrowGame {
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -285,8 +342,8 @@ class HideAndThrowGame {
     this.sunLight = sun;
     sun.position.set(16, 26, 12);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
+    sun.shadow.mapSize.width = 1024;
+    sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 4;
     sun.shadow.camera.far = 75;
     const d = 19;
@@ -370,6 +427,16 @@ class HideAndThrowGame {
 
     this.dom.tabOffline.addEventListener("click", () => this._setLobbyMode("offline"));
     this.dom.tabOnline.addEventListener("click", () => this._setLobbyMode("online"));
+
+    // Map / Game Mode Selector (Classic Arena vs Handball 3v3)
+    if (this.dom.mapCards) {
+      this.dom.mapCards.querySelectorAll(".map-card").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          this.sound.playUiClick();
+          this._selectMap(btn.dataset.map);
+        });
+      });
+    }
 
     this.dom.btnRandomRoom.addEventListener("click", () => {
       const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -510,8 +577,65 @@ class HideAndThrowGame {
 
   _applyLocalCustomization() {
     if (!this.player) return;
+    if (this.selectedMap === "handball") {
+      this.player.applyPreset({ ...this.player.preset, hat: this.selectedHat });
+      return;
+    }
     const base = this.constants.palette.avatars[this.selectedPresetIdx];
     this.player.applyPreset({ ...base, hat: this.selectedHat });
+  }
+
+  _selectMap(mapId) {
+    const nextMap = mapId === "handball" ? "handball" : mapId === "neon" ? "neon" : "arena";
+    if (this.selectedMap === nextMap) return;
+    this.selectedMap = nextMap;
+    const isHB = nextMap === "handball";
+    const isNeon = nextMap === "neon";
+
+    if (this.dom.mapCards) {
+      this.dom.mapCards.querySelectorAll(".map-card").forEach((b) => {
+        b.classList.toggle("active", b.dataset.map === nextMap);
+      });
+    }
+
+    if ((isHB || isNeon) && this.lobbyMode === "online") {
+      this._setLobbyMode("offline");
+      this._showToast({
+        icon: isHB ? "🤾" : "🚀",
+        title: isHB ? "Sân Bóng Ném 3v3" : "Đấu Trường Bệ Phóng",
+        desc: "Bản đồ này hiện chơi cùng Bot AI (đã chuyển về tab Offline).",
+      });
+    }
+
+    // Hide Bot count selector in Handball (always balanced 3v3)
+    const botCountBlock = this.dom.botCountButtons ? this.dom.botCountButtons.closest(".custom-block") : null;
+    if (botCountBlock) botCountBlock.classList.toggle("hidden", isHB);
+
+    this.classicArena.setVisible(nextMap === "arena");
+    if (this.neonArena) this.neonArena.setVisible(isNeon);
+    this.handballArena.setVisible(isHB);
+    this.handball.setVisible(isHB);
+    this.arena = isHB ? this.handballArena : isNeon ? this.neonArena : this.classicArena;
+    this.rockSystem.arena = this.arena;
+    this.rockSystem.clearAll();
+    this.rockSystem.hideTrajectory();
+    if (this.powerups) this.powerups.clearAll();
+
+    // Dynamic atmosphere sync: Neon map shifts sky to sleek twilight cyber glow; others use player's sky theme!
+    if (isNeon) {
+      this.classicArena.setSkyTheme("#0b132b", "#1e3a5f");
+      this.scene.fog.color.set("#1e3a5f");
+      this.hemiLight.intensity = 0.85;
+      this.sunLight.intensity = 1.25;
+    } else {
+      this._applyCosmetics();
+    }
+
+    this._spawnMatchParticipants();
+  }
+
+  _getCurrentArenaData() {
+    return this.selectedMap === "neon" ? this.neonArenaData : this.arenaData;
   }
 
   _spawnMatchParticipants() {
@@ -524,6 +648,26 @@ class HideAndThrowGame {
     this.bots = [];
     this.dom.nameplateLayer.innerHTML = "";
     this.rockSystem.clearAll();
+
+    if (this.selectedMap === "handball" && this.handball) {
+      const hbChars = this.handball.spawnParticipants(
+        this.meta.profile.nickname || "Bạn (P1)",
+        this.selectedHat,
+        this.selectedHeroId
+      );
+      this.characters = hbChars;
+      this.player = hbChars[0];
+      for (let i = 1; i < hbChars.length; i++) {
+        const ch = hbChars[i];
+        const np = document.createElement("div");
+        np.className = "nameplate hidden";
+        const tagColor = ch.team === "blue" ? "#38bdf8" : "#f43f5e";
+        np.innerHTML = `<div class="np-name" style="border-left:4px solid ${tagColor};padding-left:6px">${this._escapeHtml(ch.name)}</div>`;
+        this.dom.nameplateLayer.appendChild(np);
+        ch._nameplateEl = np;
+      }
+      return;
+    }
 
     const avatars = this.constants.palette.avatars;
     const playerBase = avatars[this.selectedPresetIdx];
@@ -539,7 +683,8 @@ class HideAndThrowGame {
       },
       this.constants
     );
-    this.player.respawnAt(this.arenaData.spawns[0]);
+    const activeSpawns = this._getCurrentArenaData().spawns;
+    this.player.respawnAt(activeSpawns[0]);
     this.characters.push(this.player);
 
     // Spawn 1..3 AI Bots using remaining color presets and rotating heroes
@@ -560,7 +705,7 @@ class HideAndThrowGame {
         },
         this.constants
       );
-      botChar.respawnAt(this.arenaData.spawns[(i + 1) % this.arenaData.spawns.length]);
+      botChar.respawnAt(activeSpawns[(i + 1) % activeSpawns.length]);
 
       // Build overhead nameplate element
       const np = document.createElement("div");
@@ -579,6 +724,9 @@ class HideAndThrowGame {
   _setLobbyMode(mode) {
     this.lobbyMode = mode === "online" ? "online" : "offline";
     const onl = this.lobbyMode === "online";
+    if (onl && this.selectedMap === "handball") {
+      this._selectMap("arena");
+    }
     this.dom.tabOffline.classList.toggle("active", !onl);
     this.dom.tabOnline.classList.toggle("active", onl);
     this.dom.panelOffline.classList.toggle("hidden", onl);
@@ -1120,6 +1268,7 @@ class HideAndThrowGame {
       this.dom.victoryOverlay.classList.add("hidden");
       this.dom.victoryRewards.classList.add("hidden");
       this.dom.hud.classList.remove("hidden");
+      this._syncModeHudVisibility(false);
       this._updateScoreboard();
       this._updateOnlineBadge();
       this._startPingLoop();
@@ -1142,7 +1291,12 @@ class HideAndThrowGame {
     this.isPaused = false;
     this.matchHeadshots = 0;
     this.matchPowerThrows = 0;
+    this.playerKillStreak = 0;
     this.mode = "playing";
+    this.smoothCamPos = null;
+    this.smoothLookAt = null;
+    this.rockRegenTimer = 0;
+    if (this.powerups) this.powerups.reset(this.selectedMap === "handball" ? "handball" : "arena");
     this._exitLocalScope(false);
     this._clearAllBeacons();
     this.dom.lobbyOverlay.classList.add("hidden");
@@ -1151,20 +1305,53 @@ class HideAndThrowGame {
     this.dom.victoryRewards.classList.add("hidden");
     this.dom.hud.classList.remove("hidden");
 
+    const isHB = this.selectedMap === "handball";
+    this._syncModeHudVisibility(isHB);
+
     this._spawnMatchParticipants();
     this.killFeed = [];
     this._renderKillFeed();
     this._clearChat();
-    this._appendChatMessage("Hệ thống", "Trận đấu bắt đầu! Nhấn P hoặc ESC để tạm dừng, 1-4 để gửi Emote.", true);
+    if (isHB) {
+      this.sound.playWhistle();
+      this._appendChatMessage(
+        "Trọng tài",
+        "🤾 Bóng Ném Arcade 3v3: Chạy tự do, ăn Power-Up (Bóng Lửa/Turbo/Nam Châm), nhấn C đổi góc nhìn Truyền Hình không cần xoay chuột!",
+        true
+      );
+    } else if (this.selectedMap === "neon") {
+      this._appendChatMessage(
+        "Hệ thống",
+        "🚀 Đấu Trường Bệ Phóng! Nhảy lên bệ sáng màu xanh để bay cao ném đá trên không & nhặt Ngọc Power-Up giữa sân!",
+        true
+      );
+    } else {
+      this._appendChatMessage("Hệ thống", "Trận đấu bắt đầu! Nhặt Ngọc Power-Up trên sân để hồi máu/tăng tốc. Nhấn P hoặc ESC để tạm dừng.", true);
+    }
 
     if (showcaseMode) {
-      this.player.position.set(-1.8, 0, -3.0);
-      this.player.yaw = 0.35;
+      this.player.position.set(isHB ? 0 : -1.8, 0, isHB ? 2.5 : -3.0);
+      this.player.yaw = isHB ? Math.PI : 0.35;
       this.setCameraMode("orbit");
       this.dom.debugDrawer.classList.remove("hidden");
     } else {
       this.setCameraMode("tps");
       this.requestPointerLock();
+    }
+  }
+
+  _syncModeHudVisibility(isHB) {
+    if (this.dom.scoreboard) this.dom.scoreboard.classList.toggle("hidden", isHB);
+    if (this.dom.statusPanel) this.dom.statusPanel.classList.toggle("hidden", isHB);
+    if (this.dom.skillsDock) this.dom.skillsDock.classList.toggle("hidden", isHB);
+    if (this.dom.hbScoreboard) this.dom.hbScoreboard.classList.toggle("hidden", !isHB);
+    if (this.dom.hbStatusPanel) this.dom.hbStatusPanel.classList.toggle("hidden", !isHB);
+    if (this.dom.hbBanner) this.dom.hbBanner.classList.add("hidden");
+    if (this.dom.hbBallGuide) this.dom.hbBallGuide.classList.add("hidden");
+    if (this.dom.controlsBar) {
+      this.dom.controlsBar.innerHTML = isHB
+        ? "<b>WASD</b> Chạy (A/D+LMB: Xoáy 🌀) · <b>Shift/Q</b> Lướt · <b>Space+LMB</b> Siêu Ném ⚡ · <b>G/F/LMB</b> Đấm Cướp Bóng 🥊 · <b>RMB lúc gồng/X</b> Nhử GK 🎭 · <b>C</b> Đổi Cam"
+        : "<b>WASD</b> Chạy · <b>G / LMB hết đá</b> Đấm Combo 3 Đòn 🥊 · <b>Q/E+LMB</b> Ném Xoáy 🌀 · <b>RMB/X</b> Đỡ Đá 🛡️ · <b>F</b> Kỹ năng · <b>Shift</b> Cường hóa · <b>P/ESC</b> Tạm dừng";
     }
   }
 
@@ -1189,6 +1376,9 @@ class HideAndThrowGame {
     this.dom.debugDrawer.classList.add("hidden");
     this.dom.lobbyOverlay.classList.remove("hidden");
     this.rockSystem.hideTrajectory();
+    if (this.handball) this.handball.hideTrajectory();
+    if (this.powerups) this.powerups.clearAll();
+    if (this.dom.powerupBuffHud) this.dom.powerupBuffHud.classList.add("hidden");
     this._spawnMatchParticipants();
     this._renderLobbyTopbar();
     if (this.lobbyMode === "online") this._fetchRooms();
@@ -1202,7 +1392,12 @@ class HideAndThrowGame {
     this.isPaused = false;
     this.matchHeadshots = 0;
     this.matchPowerThrows = 0;
+    this.playerKillStreak = 0;
     this.mode = "playing";
+    this.smoothCamPos = null;
+    this.smoothLookAt = null;
+    this.rockRegenTimer = 0;
+    if (this.powerups) this.powerups.reset(this.selectedMap === "handball" ? "handball" : "arena");
     this._exitLocalScope(false);
     this._clearAllBeacons();
     this.dom.pauseOverlay.classList.add("hidden");
@@ -1211,10 +1406,18 @@ class HideAndThrowGame {
     this.killFeed = [];
     this._renderKillFeed();
     this.rockSystem.clearAll();
+    this.playerKillStreak = 0;
+    if (this.powerups) this.powerups.reset(this.selectedMap === "handball" ? "handball" : "arena");
+    if (this.selectedMap === "handball" && this.handball) {
+      this.handball.resetMatchState(this.characters);
+      this.sound.playWhistle();
+      return;
+    }
+    const activeSpawns = this._getCurrentArenaData().spawns;
     this.characters.forEach((c, idx) => {
       c.eliminations = 0;
       c.deaths = 0;
-      c.respawnAt(this.arenaData.spawns[idx % this.arenaData.spawns.length]);
+      c.respawnAt(activeSpawns[idx % activeSpawns.length]);
     });
     this._updateScoreboard();
   }
@@ -1251,9 +1454,12 @@ class HideAndThrowGame {
       const modalOpen =
         !this.dom.metaModal.classList.contains("hidden") ||
         !this.dom.authModal.classList.contains("hidden");
+      const isBroadcastHB =
+        this.selectedMap === "handball" && this.handball && this.handball.cameraStyle === "broadcast";
       const showPrompt =
         this.mode === "playing" &&
         this.cameraMode === "tps" &&
+        !isBroadcastHB &&
         !this.pointerLocked &&
         !this.isPaused &&
         !this.chatOpen &&
@@ -1271,18 +1477,43 @@ class HideAndThrowGame {
       if (!this.dom.authModal.classList.contains("hidden")) return;
       this.sound.unlock();
 
-      if (this.cameraMode === "tps" && !this.pointerLocked) {
+      const isBroadcastHB =
+        this.selectedMap === "handball" && this.handball && this.handball.cameraStyle === "broadcast";
+      if (this.cameraMode === "tps" && !this.pointerLocked && !isBroadcastHB) {
         this.requestPointerLock();
         return;
       }
 
       if (e.button === 0) {
-        this._beginPlayerCharge();
+        if (this.selectedMap === "handball" && this.handball) {
+          this.handball.handlePlayerPrimaryDown(this.player, this.characters);
+        } else if (this.player && this.player.alive && this.player.rocks <= 0) {
+          // Out of rocks -> automatically punch hand-to-hand!
+          this._performMeleeAttack(this.player);
+        } else {
+          this._beginPlayerCharge();
+        }
+      } else if (e.button === 1) {
+        e.preventDefault();
+        if (this.selectedMap === "handball" && this.handball) {
+          this.handball.attemptStealOrBlock(this.player, this.characters);
+        } else {
+          this._performMeleeAttack(this.player);
+        }
       } else if (e.button === 2) {
-        if (this.player && this.player.isCharging) {
+        if (this.selectedMap === "handball" && this.handball) {
+          if (this.player && this.player.isCharging) {
+            // Pump Fake (Nhử thủ môn) when pressing RMB while charging!
+            this.handball.handlePlayerFake(this.player, this.characters);
+          } else {
+            this.handball.handlePlayerPassOrCall(this.player, this.characters);
+          }
+        } else if (this.player && this.player.isCharging) {
           this._cancelPlayerCharge();
-        } else if (this.player && this.player.heroId === "hawkeye") {
+        } else if (this.player && this.player.heroId === "hawkeye" && this.player.skillCooldown <= 0 && !this.rockSystem.hasIncomingThreat(this.player)) {
           this._triggerLocalSkill();
+        } else {
+          this._triggerPlayerCatch();
         }
       }
     });
@@ -1290,7 +1521,15 @@ class HideAndThrowGame {
     window.addEventListener("mouseup", (e) => {
       if (this.mode !== "playing" || this.isPaused || this.chatOpen) return;
       if (e.button === 0) {
-        this._releasePlayerThrow();
+        if (this.selectedMap === "handball" && this.handball) {
+          if (this.player && this.player.isCharging) {
+            const { muzzle, dir } = this._computePlayerAimVector();
+            const strafeCurve = (this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0);
+            this.handball.handlePlayerPrimaryUp(this.player, muzzle, dir, strafeCurve);
+          }
+        } else {
+          this._releasePlayerThrow();
+        }
       }
     });
 
@@ -1299,17 +1538,23 @@ class HideAndThrowGame {
     window.addEventListener("mousemove", (e) => {
       if (this.mode !== "playing" || this.isPaused || this.chatOpen) return;
       if (this.pointerLocked && this.cameraMode === "tps" && this.player && this.player.alive) {
+        // Clamp sudden Windows Pointer-Lock spikes that cause violent camera spins & dizziness
+        const rawX = THREE.MathUtils.clamp(e.movementX || 0, -48, 48);
+        const rawY = THREE.MathUtils.clamp(e.movementY || 0, -42, 42);
         const scopeMult = this.player.scopeActive ? 0.42 : 1.0;
-        const sens = 0.0023 * (this.meta.settings.mouseSensitivity || 1.0) * scopeMult;
+        const mapMult = this.selectedMap === "handball" ? 0.82 : 1.0;
+        const sens = 0.00165 * (this.meta.settings.mouseSensitivity || 1.0) * scopeMult * mapMult;
         const ySign = this.meta.settings.invertY ? -1 : 1;
-        this.player.yaw -= e.movementX * sens;
+        this.player.yaw -= rawX * sens;
+        const minPitch = this.selectedMap === "handball" ? -20 : this.constants.camera.minPitchDeg;
+        const maxPitch = this.selectedMap === "handball" ? 26 : this.constants.camera.maxPitchDeg;
         this.player.pitch = THREE.MathUtils.clamp(
-          this.player.pitch - e.movementY * sens * ySign,
-          THREE.MathUtils.degToRad(this.constants.camera.minPitchDeg),
-          THREE.MathUtils.degToRad(this.constants.camera.maxPitchDeg)
+          this.player.pitch - rawY * sens * ySign,
+          THREE.MathUtils.degToRad(minPitch),
+          THREE.MathUtils.degToRad(maxPitch)
         );
       } else if (this.cameraMode === "orbit" && e.buttons === 1) {
-        this.orbitAngle -= e.movementX * 0.01;
+        this.orbitAngle -= THREE.MathUtils.clamp(e.movementX || 0, -40, 40) * 0.008;
       }
     });
 
@@ -1383,6 +1628,27 @@ class HideAndThrowGame {
       if (e.code === "Space") {
         e.preventDefault();
         if (this.player.triggerJump()) this.sound.playJump();
+      } else if (this.selectedMap === "handball" && this.handball) {
+        if (e.code === "KeyE") {
+          this.handball.handlePlayerPassOrCall(this.player, this.characters);
+        } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyQ") {
+          this.handball.triggerPlayerDash(this.player);
+        } else if (e.code === "KeyF" || e.code === "KeyG") {
+          this.handball.attemptStealOrBlock(this.player, this.characters);
+        } else if (e.code === "KeyX") {
+          this.handball.handlePlayerFake(this.player, this.characters);
+        } else if (e.code === "KeyC") {
+          const style = this.handball.toggleCameraStyle();
+          if (style === "broadcast" && document.pointerLockElement) {
+            document.exitPointerLock();
+          }
+          this.smoothCamPos = null;
+          this.smoothLookAt = null;
+        } else if (e.code === "KeyV") {
+          this.shoulderSign = -this.shoulderSign;
+        } else if (e.code === "KeyR") {
+          this.resetMatch();
+        }
       } else if (e.code === "KeyC") {
         this.player.crouching = !this.player.crouching;
       } else if (e.code === "ControlLeft" || e.code === "ControlRight") {
@@ -1391,7 +1657,11 @@ class HideAndThrowGame {
         this.shoulderSign = -this.shoulderSign;
       } else if (e.code === "KeyF") {
         this._triggerLocalSkill();
-      } else if (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyG") {
+      } else if (e.code === "KeyG") {
+        this._performMeleeAttack(this.player);
+      } else if (e.code === "KeyX") {
+        this._triggerPlayerCatch();
+      } else if (e.code === "ShiftLeft" || e.code === "ShiftRight") {
         this._triggerLocalEmpower();
       } else if (e.code === "KeyK") {
         this._beginPlayerCharge();
@@ -1408,6 +1678,198 @@ class HideAndThrowGame {
         this._releasePlayerThrow();
       }
     });
+  }
+
+  _performMeleeAttack(attacker) {
+    if (!attacker || !attacker.alive || attacker.meleeCooldown > 0) return false;
+    const isLocal = attacker === this.player;
+
+    // 3-Hit Combo: 1 = Left Jab -> 2 = Right Cross -> 3 = Explosive Uppercut Finisher!
+    const nextStep = attacker.meleeComboWindow > 0 ? (attacker.meleeComboStep % 3) + 1 : 1;
+    const isFinisher = nextStep === 3;
+    attacker.meleeComboStep = nextStep;
+    attacker.meleeComboWindow = 0.92;
+    attacker.meleeTimer = 0.22;
+    attacker.meleeCooldown = isFinisher ? 0.44 : 0.26;
+
+    // Cancel active rock charge if punching mid-charge
+    if (attacker.isCharging) {
+      attacker.isCharging = false;
+      attacker.chargeAlpha = 0;
+      if (isLocal) this.rockSystem.hideTrajectory();
+    }
+
+    // Forward step lunge for juicy melee feel
+    const fwdX = Math.sin(attacker.yaw);
+    const fwdZ = Math.cos(attacker.yaw);
+    const lunge = isFinisher ? 6.2 : 4.2;
+    attacker.velocity.x += fwdX * lunge;
+    attacker.velocity.z += fwdZ * lunge;
+    attacker.squashZ = isFinisher ? 1.18 : 1.08;
+    attacker.squashVel = -1.4;
+
+    if (isLocal || (this.player && attacker.position.distanceTo(this.player.position) < 18)) {
+      this.sound.playPunchSwing(nextStep);
+    }
+
+    // Find closest rival inside melee reach cone
+    const reach = isFinisher ? 2.55 : 2.25;
+    let bestVictim = null;
+    let bestDist = Infinity;
+    for (const c of this.characters) {
+      if (c === attacker || !c.alive) continue;
+      const dx = c.position.x - attacker.position.x;
+      const dz = c.position.z - attacker.position.z;
+      const dy = Math.abs(c.position.y - attacker.position.y);
+      const dist = Math.hypot(dx, dz);
+      if (dist > reach || dy > 1.7) continue;
+      const dot = dist > 0.05 ? (dx * fwdX + dz * fwdZ) / dist : 1;
+      if (dot < 0.12) continue;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestVictim = c;
+      }
+    }
+
+    if (!bestVictim) return false;
+
+    const wasEmpowered = attacker.empowerTimer > 0;
+    if (wasEmpowered) {
+      attacker.empowerTimer = 0;
+      attacker._empowerActiveFlag = false;
+      attacker.empowerMaxCooldown = EMPOWER_CONFIG.cooldownSec;
+      attacker.empowerCooldown = EMPOWER_CONFIG.cooldownSec;
+    }
+
+    const dmg = (isFinisher ? 2 : 1) + (wasEmpowered ? 1 : 0);
+    const knockDir = new THREE.Vector3(bestVictim.position.x - attacker.position.x, 0, bestVictim.position.z - attacker.position.z);
+    if (knockDir.lengthSq() > 1e-4) knockDir.normalize();
+    else knockDir.set(fwdX, 0, fwdZ);
+
+    const knockMult = isFinisher ? 2.25 : wasEmpowered ? 1.85 : 1.25;
+    const hitPoint = new THREE.Vector3(bestVictim.position.x, bestVictim.position.y + 1.1, bestVictim.position.z);
+
+    // Online mode: report melee hit cleanly through existing authoritative hit message
+    if (this.isOnline) {
+      if (isLocal) {
+        this.sound.playPunchHit(isFinisher || wasEmpowered);
+        this.rockSystem.spawnBurst(hitPoint, isFinisher ? "#F97316" : "#FDE047", 12, 5.2);
+        this.net.sendHit({
+          targetId: bestVictim.id,
+          damage: dmg,
+          isHeadshot: isFinisher,
+          isFullCharge: isFinisher,
+          isEmpowered: wasEmpowered,
+          isSplash: false,
+          knockDir: [knockDir.x, 0, knockDir.z],
+          point: [hitPoint.x, hitPoint.y, hitPoint.z],
+        });
+      }
+      return true;
+    }
+
+    const res = bestVictim.applyDamage(dmg, attacker, knockDir, isFinisher, knockMult);
+    if (res.blockedByShield) {
+      this.sound.playShieldBlock();
+      this.rockSystem.spawnBurst(hitPoint, "#38BDF8", 10, 4.5);
+      if (isLocal) this._spawnCombatPopup("BỊ CHẶN BỞI LÁ CHẮN!", false);
+      return true;
+    }
+
+    if (res.hit) {
+      bestVictim.stunTimer = isFinisher ? 0.55 : 0.22;
+      if (isFinisher) {
+        // Uppercut launches rival high into the air & steals +1 rock!
+        bestVictim.velocity.y = 8.4;
+        bestVictim.onGround = false;
+        if (bestVictim.rocks > 0 && attacker.rocks < attacker.maxRocks) {
+          bestVictim.rocks -= 1;
+          attacker.rocks = Math.min(attacker.maxRocks, attacker.rocks + 1);
+        }
+        this.rockSystem.spawnShockwave(hitPoint, 2.5, wasEmpowered ? "#FF595E" : "#FACC15");
+      } else if (wasEmpowered) {
+        this.rockSystem.spawnShockwave(hitPoint, 2.3, "#FF595E");
+      }
+      this.rockSystem.spawnBurst(hitPoint, isFinisher || wasEmpowered ? "#F97316" : "#FDE047", isFinisher ? 14 : 9, 5.5);
+
+      if (isLocal || bestVictim === this.player) {
+        this.sound.playPunchHit(isFinisher || wasEmpowered);
+      }
+      if (isLocal) {
+        this.hitmarkerTimer = res.eliminated ? 0.35 : 0.22;
+        this.dom.hitmarker.classList.toggle("headshot", isFinisher || wasEmpowered);
+        this.meta.recordCombatEvent({ type: "hit", isHeadshot: isFinisher, isFullCharge: isFinisher });
+        this._renderLobbyTopbar();
+        const label = wasEmpowered
+          ? `🔥 HỎA QUYỀN! -${dmg}`
+          : isFinisher
+          ? `💥 UPPERCUT! HẤT TUNG! -${dmg}`
+          : nextStep === 2
+          ? `🥊 ĐẤM PHẢI! -${dmg}`
+          : `🥊 ĐẤM TRÁI! -${dmg}`;
+        this._spawnCombatPopup(label, isFinisher || wasEmpowered);
+      } else if (bestVictim === this.player) {
+        this.sound.playHurt();
+        this.cameraShake = 0.04;
+      }
+
+      if (res.eliminated) {
+        attacker.eliminations += 1;
+        if (isLocal) {
+          this.playerKillStreak += 1;
+          this.sound.playElimination();
+          this.meta.recordCombatEvent({ type: "elimination" });
+          this._renderLobbyTopbar();
+          if (this.playerKillStreak === 2) this._spawnCombatPopup("🔥 DOUBLE KO!", true);
+          else if (this.playerKillStreak === 3) this._spawnCombatPopup("⚡ TRIPLE KO!", true);
+          else if (this.playerKillStreak >= 4) this._spawnCombatPopup(`👑 CHUỖI ${this.playerKillStreak} KO!`, true);
+        }
+        if (bestVictim === this.player) {
+          this.playerKillStreak = 0;
+          this.meta.recordCombatEvent({ type: "death" });
+          this.player._empowerActiveFlag = false;
+          this._exitLocalScope(false);
+        }
+        bestVictim.shieldTimer = 0;
+        bestVictim.scopeActive = false;
+        bestVictim.markPos = null;
+        bestVictim.markTimer = 0;
+        bestVictim.empowerTimer = 0;
+        this._clearBeaconMesh(bestVictim.id);
+        this.killFeed.unshift({
+          killer: `${attacker.name} 🥊`,
+          victim: bestVictim.name,
+          isHeadshot: isFinisher,
+          isFullCharge: false,
+          isEmpowered: wasEmpowered,
+          time: performance.now(),
+        });
+        if (this.killFeed.length > 5) this.killFeed.pop();
+        this._renderKillFeed();
+        this._updateScoreboard();
+        if (attacker.eliminations >= this.constants.match.targetScore && this.mode === "playing") {
+          this._showVictory(attacker);
+        }
+      } else if (isLocal || bestVictim === this.player) {
+        this._updateScoreboard();
+      }
+    }
+    return true;
+  }
+
+  _triggerPlayerCatch() {
+    if (!this.player || !this.player.alive || this.player.catchCooldown > 0 || this.player.catchWindowTimer > 0) return;
+    this.player.catchWindowTimer = 0.42;
+    this.player.catchCooldown = 0.92;
+    this.player.squashZ = 0.9;
+    this.player.squashVel = 1.4;
+    this.sound.playFakeWhoosh();
+  }
+
+  _computePlayerCurveVec() {
+    if (!this.player || Math.abs(this.player.peekInput) < 0.1) return null;
+    const right = new THREE.Vector3(-Math.cos(this.player.yaw), 0, Math.sin(this.player.yaw));
+    return right.multiplyScalar(this.player.peekInput * 11.5);
   }
 
   _beginPlayerCharge() {
@@ -1442,9 +1904,15 @@ class HideAndThrowGame {
         this.player.empowerCooldown = EMPOWER_CONFIG.cooldownSec;
       }
       this.player.triggerThrowImpulse();
-      this.rockSystem.spawnRock(this.player, muzzle, dir, finalCharge, wasScoped, wasEmpowered);
-      this.sound.playThrow(finalCharge);
-      this.cameraShake = Math.max(this.cameraShake, (wasEmpowered ? 0.14 : 0.08) + finalCharge * 0.08);
+      const curveVec = this._computePlayerCurveVec();
+      this.rockSystem.spawnRock(this.player, muzzle, dir, finalCharge, wasScoped, wasEmpowered, curveVec);
+      if (curveVec) {
+        this.sound.playCurveThrow();
+        this._spawnCombatPopup("🌀 NÉM XOÁY QUA VẬT CẢN!", false);
+      } else {
+        this.sound.playThrow(finalCharge);
+      }
+      this.cameraShake = Math.max(this.cameraShake, 0.015 + finalCharge * 0.015);
       if (this.isOnline) {
         this.net.sendThrow(
           [muzzle.x, muzzle.y, muzzle.z],
@@ -1469,19 +1937,97 @@ class HideAndThrowGame {
 
     // Raycast from TPS center crosshair to find true aim focus point
     const obsHit = this.arena.raycastObstacles(camPos, camDir, 55);
-    const aimPoint = obsHit ? obsHit.point : camPos.clone().addScaledVector(camDir, 45);
+    let aimPoint = obsHit ? obsHit.point : camPos.clone().addScaledVector(camDir, 45);
+
+    if (this.selectedMap === "handball" && this.handball) {
+      const redZ = this.handball.court.redGoalZ;
+      const halfGW = this.handball.court.goalWidth * 0.5;
+      const gh = this.handball.court.goalHeight;
+
+      // In Broadcast Camera mode (zero mouse spinning!), auto-aim cleanly at the open corner away from Red GK!
+      if (this.handball.cameraStyle === "broadcast") {
+        const redGk = this.characters.find((c) => c.team === "red" && c.hbRole === "gk");
+        const openCornerX = redGk && redGk.position.x > 0 ? -(halfGW - 0.55) : halfGW - 0.55;
+        const targetPt = new THREE.Vector3(openCornerX, 1.35, redZ);
+        const dist = muzzle.distanceTo(targetPt);
+        const estSpeed = THREE.MathUtils.lerp(
+          this.handball.rules.minThrowSpeedMps,
+          this.handball.rules.maxThrowSpeedMps,
+          Math.max(0.45, this.player.chargeAlpha)
+        );
+        const flightT = dist / estSpeed;
+        const autoDir = new THREE.Vector3(
+          targetPt.x - muzzle.x,
+          targetPt.y - muzzle.y + 0.5 * this.handball.rules.throwGravityMps2 * flightT * flightT,
+          targetPt.z - muzzle.z
+        ).normalize();
+        return { muzzle, dir: autoDir };
+      }
+
+      // Gentle Handball Goal-Mouth Aim Assist so shots aimed near the Red Goal fly cleanly under the crossbar!
+      if (camDir.z < -0.25 && muzzle.z > redZ + 1.0) {
+        const tGoal = (redZ - camPos.z) / camDir.z;
+        if (tGoal > 0 && tGoal < 36) {
+          const projX = camPos.x + camDir.x * tGoal;
+          const projY = camPos.y + camDir.y * tGoal;
+          if (Math.abs(projX) <= halfGW + 1.15 && projY >= -0.6 && projY <= gh + 1.4) {
+            const assistedX = THREE.MathUtils.clamp(projX, -(halfGW - 0.25), halfGW - 0.25);
+            const assistedY = THREE.MathUtils.clamp(projY, 0.55, gh - 0.35);
+            const targetPt = new THREE.Vector3(assistedX, assistedY, redZ);
+            const dist = muzzle.distanceTo(targetPt);
+            const estSpeed = THREE.MathUtils.lerp(
+              this.handball.rules.minThrowSpeedMps,
+              this.handball.rules.maxThrowSpeedMps,
+              Math.max(0.35, this.player.chargeAlpha)
+            );
+            const flightT = dist / estSpeed;
+            const assistedDir = new THREE.Vector3(
+              targetPt.x - muzzle.x,
+              targetPt.y - muzzle.y + 0.5 * this.handball.rules.throwGravityMps2 * flightT * flightT,
+              targetPt.z - muzzle.z
+            ).normalize();
+            return { muzzle, dir: assistedDir };
+          }
+        }
+      }
+      const dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
+      dir.y = THREE.MathUtils.clamp(dir.y + 0.11, -0.35, 0.58);
+      dir.normalize();
+      return { muzzle, dir };
+    }
+
+    // Classic Arena: Soft Aim Magnetism toward visible enemies near crosshair (~7.5 deg cone)
+    let bestTargetPt = null;
+    let bestDot = Math.cos(THREE.MathUtils.degToRad(7.5));
+    for (const c of this.characters) {
+      if (c === this.player || !c.alive) continue;
+      const tgt = new THREE.Vector3(c.position.x, c.position.y + c.getCurrentHeight() * 0.62, c.position.z);
+      const toTgt = new THREE.Vector3().subVectors(tgt, camPos);
+      const dist = toTgt.length();
+      if (dist < 1.5 || dist > 32) continue;
+      toTgt.divideScalar(dist);
+      const dot = toTgt.dot(camDir);
+      if (dot > bestDot && this.arena.hasLineOfSight(camPos, tgt)) {
+        bestDot = dot;
+        bestTargetPt = tgt;
+      }
+    }
+    if (bestTargetPt) {
+      aimPoint = aimPoint.lerp(bestTargetPt, 0.72);
+    }
 
     const dir = new THREE.Vector3().subVectors(aimPoint, muzzle).normalize();
     // Slight upward arcade lob so crosshair feels snappy & natural
-    dir.y = THREE.MathUtils.clamp(dir.y + 0.08, -0.75, 0.88);
+    dir.y = THREE.MathUtils.clamp(dir.y + 0.08, -0.55, 0.75);
     dir.normalize();
     return { muzzle, dir };
   }
 
   _chooseSafeSpawn(character) {
-    let bestSpawn = this.arenaData.spawns[0];
+    const spawns = this._getCurrentArenaData().spawns;
+    let bestSpawn = spawns[0];
     let bestMinDist = -1;
-    for (const sp of this.arenaData.spawns) {
+    for (const sp of spawns) {
       let minDist = Infinity;
       for (const other of this.characters) {
         if (other === character || !other.alive) continue;
@@ -1541,19 +2087,28 @@ class HideAndThrowGame {
       this._spawnCombatPopup(label, isHeadshot || !!isEmpowered);
     } else if (victim === this.player) {
       this.sound.playHurt();
-      this.cameraShake = 0.24;
+      this.cameraShake = 0.05;
     }
 
     if (eliminated) {
       if (attacker && attacker !== victim) {
         attacker.eliminations += 1;
         if (attacker === this.player) {
+          this.playerKillStreak += 1;
           this.sound.playElimination();
           this.meta.recordCombatEvent({ type: "elimination" });
           this._renderLobbyTopbar();
+          if (this.playerKillStreak === 2) {
+            this._spawnCombatPopup("🔥 DOUBLE KO!", true);
+          } else if (this.playerKillStreak === 3) {
+            this._spawnCombatPopup("⚡ TRIPLE KO!", true);
+          } else if (this.playerKillStreak >= 4) {
+            this._spawnCombatPopup(`👑 CHUỖI ${this.playerKillStreak} KO!`, true);
+          }
         }
       }
       if (victim === this.player) {
+        this.playerKillStreak = 0;
         this.meta.recordCombatEvent({ type: "death" });
         this.player._empowerActiveFlag = false;
         this._exitLocalScope(false);
@@ -1610,7 +2165,7 @@ class HideAndThrowGame {
     const won = this.player && winner && winner.id === this.player.id;
     const reward = this.meta.recordMatchEnd({
       won,
-      mode: this.isOnline ? "Online" : "Offline",
+      mode: this.isOnline ? "Online" : this.selectedMap === "neon" ? "JumpPad" : "Offline",
       eliminations: this.player ? this.player.eliminations : 0,
       deaths: this.player ? this.player.deaths : 0,
       headshots: this.matchHeadshots,
@@ -1624,6 +2179,60 @@ class HideAndThrowGame {
     if (reward) {
       const bonusText = reward.leveledUp ? ` · ⬆️ LÊN CẤP ${reward.newLevel}!` : "";
       this.dom.victoryRewards.textContent = `Phần thưởng trận: +${reward.earnedCoins} Xu · +${reward.earnedXp} XP${bonusText}`;
+      this.dom.victoryRewards.classList.remove("hidden");
+    }
+
+    this.dom.victoryOverlay.classList.remove("hidden");
+  }
+
+  _showHandballVictory(summary) {
+    if (this.mode === "victory") return;
+    this.mode = "victory";
+    this.isPaused = false;
+    this._closeChat();
+    this.dom.pauseOverlay.classList.add("hidden");
+    if (document.pointerLockElement) document.exitPointerLock();
+    if (this.handball) this.handball.hideTrajectory();
+
+    this.dom.victoryWinner.textContent = summary.blueWon
+      ? `🏆 ĐỘI XANH CHIẾN THẮNG! (${summary.scores.blue} - ${summary.scores.red})`
+      : `ĐỘI ĐỎ CHIẾN THẮNG! (${summary.scores.red} - ${summary.scores.blue})`;
+
+    this.dom.victoryTable.innerHTML = `
+      <div class="v-row">
+        <span>🔵 ĐỘI XANH (Bạn + Đồng Đội + Thủ Môn)</span>
+        <span><b>${summary.scores.blue} bàn</b></span>
+      </div>
+      <div class="v-row">
+        <span>🔴 ĐỘI ĐỎ (AI 3v3)</span>
+        <span><b>${summary.scores.red} bàn</b></span>
+      </div>
+      <div class="v-row">
+        <span>⭐ Thành tích của bạn</span>
+        <span>${summary.playerGoals} Bàn thắng · ${summary.playerAssists} Kiến tạo</span>
+      </div>
+      <div class="v-row">
+        <span>🧤 Thủ môn cản phá</span>
+        <span>Xanh ${summary.gkSaves ? summary.gkSaves.blue : 0} · Đỏ ${summary.gkSaves ? summary.gkSaves.red : 0}</span>
+      </div>
+    `;
+
+    const reward = this.meta.recordMatchEnd({
+      won: summary.blueWon,
+      mode: "Handball",
+      eliminations: summary.playerGoals,
+      deaths: 0,
+      headshots: 0,
+      powerThrows: summary.playerAssists,
+      winnerName: summary.name,
+    });
+    this._renderLobbyTopbar();
+    if (this.auth.isLoggedIn()) {
+      this.auth.saveProfile(this.meta.profile, true);
+    }
+    if (reward) {
+      const bonusText = reward.leveledUp ? ` · ⬆️ LÊN CẤP ${reward.newLevel}!` : "";
+      this.dom.victoryRewards.textContent = `Phần thưởng trận Bóng Ném: +${reward.earnedCoins} Xu · +${reward.earnedXp} XP${bonusText}`;
       this.dom.victoryRewards.classList.remove("hidden");
     }
 
@@ -1661,6 +2270,10 @@ class HideAndThrowGame {
 
   _updateScoreboard() {
     const sorted = [...this.characters].sort((a, b) => b.eliminations - a.eliminations);
+    const leader = sorted.length && sorted[0].eliminations >= 1 ? sorted[0] : null;
+    for (const c of this.characters) {
+      c.isMatchLeader = c === leader;
+    }
     this.dom.sbRows.innerHTML = sorted
       .map(
         (c) => `
@@ -1692,6 +2305,11 @@ class HideAndThrowGame {
 
   _updateHud(dt, arcStatus) {
     if (!this.player) return;
+
+    if (this.selectedMap === "handball" && this.handball) {
+      this._updateHandballHud(dt, arcStatus);
+      return;
+    }
 
     // HP & Rock pips
     const hpEls = this.dom.hpPips.children;
@@ -1744,7 +2362,11 @@ class HideAndThrowGame {
     this.dom.reticleWrap.classList.toggle("full-charge", !arcStatus.hitEnemy && fullPower);
     this.dom.chargeLabel.classList.toggle("hidden", !(this.player.isCharging && fullPower));
 
-    // Hitmarker decay
+    // Hitmarker decay & Incoming Rock Catch Warning
+    if (this.dom.catchAlertHud) {
+      const threat = this.mode === "playing" && this.player.alive && this.rockSystem.hasIncomingThreat(this.player);
+      this.dom.catchAlertHud.classList.toggle("hidden", !threat);
+    }
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer = Math.max(0, this.hitmarkerTimer - dt);
       this.dom.hitmarker.style.opacity = String(Math.min(1, this.hitmarkerTimer * 5));
@@ -1777,26 +2399,146 @@ class HideAndThrowGame {
         continue;
       }
 
-      const proj = headWorld.clone().add(new THREE.Vector3(0, 0.42, 0)).project(this.camera);
+      const proj = this._tmpProj.copy(headWorld);
+      proj.y += 0.42;
+      proj.project(this.camera);
       if (proj.z > 1) {
         c._nameplateEl.classList.add("hidden");
         continue;
       }
 
-      const sx = (proj.x * 0.5 + 0.5) * window.innerWidth;
-      const sy = (-proj.y * 0.5 + 0.5) * window.innerHeight;
+      const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
+      const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
       c._nameplateEl.classList.remove("hidden");
-      c._nameplateEl.style.left = `${sx}px`;
-      c._nameplateEl.style.top = `${sy}px`;
+      c._nameplateEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
 
-      const hpContainer = c._nameplateEl.querySelector(".np-hp");
-      if (hpContainer) {
-        let html = "";
-        for (let h = 0; h < c.maxHealth; h++) {
-          html += `<span class="np-pip ${h < c.health ? "on" : ""}"></span>`;
+      // Only rebuild HP pip DOM when HP actually changes (eliminates 240Hz DOM thrashing!)
+      if (c._lastNpHp !== c.health) {
+        c._lastNpHp = c.health;
+        const hpContainer = c._nameplateEl.querySelector(".np-hp");
+        if (hpContainer) {
+          let html = "";
+          for (let h = 0; h < c.maxHealth; h++) {
+            html += `<span class="np-pip ${h < c.health ? "on" : ""}"></span>`;
+          }
+          hpContainer.innerHTML = html;
         }
-        hpContainer.innerHTML = html;
       }
+    }
+  }
+
+  _updateHandballHud(dt, arcStatus) {
+    const snap = this.handball.getHudSnapshot(this.player);
+
+    if (this.dom.hbScoreBlue) this.dom.hbScoreBlue.textContent = String(snap.blueScore);
+    if (this.dom.hbScoreRed) this.dom.hbScoreRed.textContent = String(snap.redScore);
+    if (this.dom.hbClock) this.dom.hbClock.textContent = snap.clock;
+    if (this.dom.hbTarget) this.dom.hbTarget.textContent = `CHẠM ${snap.targetGoals} BÀN`;
+
+    if (this.dom.hbBanner) {
+      if (snap.whistleNotice) {
+        this.dom.hbBanner.textContent = snap.whistleNotice;
+        this.dom.hbBanner.classList.remove("hidden");
+      } else {
+        this.dom.hbBanner.classList.add("hidden");
+      }
+    }
+
+    if (this.dom.hbBallGuide) {
+      const hint = this.handball.getBallDirectionHint(this.player);
+      if (hint) {
+        this.dom.hbBallGuide.textContent = hint;
+        this.dom.hbBallGuide.classList.remove("hidden");
+      } else {
+        this.dom.hbBallGuide.classList.add("hidden");
+      }
+    }
+
+    if (this.dom.hbHolderName) {
+      this.dom.hbHolderName.textContent = snap.holderName;
+      this.dom.hbHolderName.classList.toggle("is-blue", snap.holderTeam === "blue");
+      this.dom.hbHolderName.classList.toggle("is-red", snap.holderTeam === "red");
+    }
+    if (this.dom.hbOverchargeBadge) {
+      const tier = snap.overchargeTier || 0;
+      this.dom.hbOverchargeBadge.classList.toggle("hidden", tier < 1);
+      this.dom.hbOverchargeBadge.classList.toggle("tier-max", tier >= 3);
+      if (tier >= 1) {
+        this.dom.hbOverchargeBadge.textContent = tier >= 3 ? "🌟 MAX XUYÊN GK!" : `⚡ LÊN LỰC CẤP ${tier}`;
+      }
+    }
+    if (this.dom.catchAlertHud) {
+      this.dom.catchAlertHud.classList.add("hidden");
+    }
+
+    if (this.dom.hbContextHint) {
+      this.dom.hbContextHint.textContent = snap.contextHint;
+    }
+
+    if (this.dom.hbHoldFill) {
+      this.dom.hbHoldFill.style.width = `${Math.round(snap.dashRatio * 100)}%`;
+    }
+    if (this.dom.hbHoldText) {
+      this.dom.hbHoldText.textContent = snap.dashActive ? "ĐANG LƯỚT!" : snap.dashReady ? "SẴN SÀNG" : "HỒI...";
+    }
+    if (this.dom.hbActDribble) {
+      this.dom.hbActDribble.classList.toggle("ready", snap.dashReady);
+    }
+    if (this.dom.hbActPass) {
+      this.dom.hbActPass.classList.toggle("ready", snap.holding || snap.teamHolding);
+    }
+    if (this.dom.hbActSteal) {
+      this.dom.hbActSteal.classList.toggle("ready", !snap.holding && snap.stealReady);
+    }
+
+    // Reticle & charge ring
+    const showReticle = this.cameraMode === "tps";
+    this.dom.reticleWrap.classList.toggle("hidden", !showReticle);
+    this.dom.respawnBanner.classList.add("hidden");
+
+    const charge = this.player.chargeAlpha;
+    const isAir = !this.player.onGround && this.player.position.y > 0.18;
+    const fullPower = isAir || charge >= 0.85;
+    this.dom.chargeSvg.classList.toggle("active", this.player.isCharging || charge > 0.02);
+    const circ = 150.8;
+    this.dom.chargeRing.style.strokeDashoffset = String(circ * (1 - charge));
+    this.dom.chargeRing.style.stroke = arcStatus.hitEnemy
+      ? "#10B981"
+      : isAir
+      ? "#FACC15"
+      : "#FFFFFF";
+    this.dom.reticleWrap.classList.toggle("enemy-lock", !!arcStatus.hitEnemy);
+    this.dom.reticleWrap.classList.toggle("full-charge", !arcStatus.hitEnemy && fullPower);
+    if (this.player.isCharging && isAir) {
+      this.dom.chargeLabel.textContent = "JUMP SHOT! ⚡";
+      this.dom.chargeLabel.classList.remove("hidden");
+    } else if (this.player.isCharging && arcStatus.hitEnemy) {
+      this.dom.chargeLabel.textContent = "TRÚNG GÔN! 🎯";
+      this.dom.chargeLabel.classList.remove("hidden");
+    } else {
+      this.dom.chargeLabel.textContent = "FULL POWER!";
+      this.dom.chargeLabel.classList.add("hidden");
+    }
+
+    // Overhead nameplates for Handball players
+    for (const c of this.characters) {
+      if (c === this.player || !c._nameplateEl) continue;
+      if (this.mode !== "playing") {
+        c._nameplateEl.classList.add("hidden");
+        continue;
+      }
+      const headWorld = c.getHeadWorldPosition();
+      const proj = this._tmpProj.copy(headWorld);
+      proj.y += 0.42;
+      proj.project(this.camera);
+      if (proj.z > 1) {
+        c._nameplateEl.classList.add("hidden");
+        continue;
+      }
+      const sx = Math.round((proj.x * 0.5 + 0.5) * window.innerWidth);
+      const sy = Math.round((-proj.y * 0.5 + 0.5) * window.innerHeight);
+      c._nameplateEl.classList.remove("hidden");
+      c._nameplateEl.style.transform = `translate3d(${sx}px, ${sy}px, 0) translate(-50%, -100%)`;
     }
   }
 
@@ -1830,8 +2572,35 @@ class HideAndThrowGame {
       return;
     }
 
-    // TPS Over-the-Shoulder Camera with Q/E Peek shift, Shoulder Swap, FOV Zoom, and AWP Scope
-    this.smoothShoulder = THREE.MathUtils.lerp(this.smoothShoulder, this.shoulderSign, 1 - Math.exp(-12 * dt));
+    // TPS Over-the-Shoulder Camera — Comfort-Tuned & Damped (zero jitter / zero motion sickness)
+    const isHB = this.selectedMap === "handball";
+
+    // Optional Handball Broadcast Sideline Camera (press C) — ZERO mouse turning, crystal-clear stadium view!
+    if (isHB && this.handball && this.handball.cameraStyle === "broadcast") {
+      if (this.player) this.player.root.visible = true;
+      const bp = this.handball.ballPos;
+      const midX = THREE.MathUtils.lerp(this.player.position.x, bp.x, 0.35);
+      const midZ = THREE.MathUtils.lerp(this.player.position.z, bp.z, 0.35);
+      const desiredCamPos = new THREE.Vector3(midX * 0.45, 11.8, Math.min(20.5, midZ * 0.65 + 12.2));
+      const desiredLookPoint = new THREE.Vector3(midX * 0.65, 0.7, midZ * 0.75 - 2.2);
+      if (!this.smoothCamPos || !this.smoothLookAt) {
+        this.smoothCamPos = desiredCamPos.clone();
+        this.smoothLookAt = desiredLookPoint.clone();
+      } else {
+        this.smoothCamPos.lerp(desiredCamPos, 1 - Math.exp(-8 * dt));
+        this.smoothLookAt.lerp(desiredLookPoint, 1 - Math.exp(-10 * dt));
+      }
+      this.camera.position.copy(this.smoothCamPos);
+      this.camera.lookAt(this.smoothLookAt);
+      if (Math.abs(this.camera.fov - 56) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 56, 1 - Math.exp(-8 * dt));
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+
+    this.smoothShoulder = THREE.MathUtils.lerp(this.smoothShoulder, isHB ? 0 : this.shoulderSign, 1 - Math.exp(-10 * dt));
+    this.smoothPlayerY = THREE.MathUtils.lerp(this.smoothPlayerY, this.player.position.y, 1 - Math.exp(-8 * dt));
     const camCfg = this.constants.camera;
 
     const fwd = new THREE.Vector3(
@@ -1841,20 +2610,22 @@ class HideAndThrowGame {
     ).normalize();
 
     const right = new THREE.Vector3(-Math.cos(this.player.yaw), 0, Math.sin(this.player.yaw));
-    const eyeHeight = THREE.MathUtils.lerp(camCfg.tpsHeightM, camCfg.tpsCrouchHeightM, this.player.crouchAlpha);
+    const baseHeight = isHB
+      ? 3.15
+      : THREE.MathUtils.lerp(camCfg.tpsHeightM, camCfg.tpsCrouchHeightM, this.player.crouchAlpha);
 
-    if (this.mode === "playing" && this.player.alive && this.player.scopeActive && this.player.heroId === "hawkeye") {
+    if (!isHB && this.mode === "playing" && this.player.alive && this.player.scopeActive && this.player.heroId === "hawkeye") {
       this.player.root.visible = false;
       const peekShift = this.player.peekAlpha * this.constants.player.peekOffsetM;
       const eyePos = new THREE.Vector3(
         this.player.position.x,
-        this.player.position.y + eyeHeight,
+        this.player.position.y + baseHeight,
         this.player.position.z
       ).addScaledVector(right, peekShift);
       this.camera.position.copy(eyePos);
       this.camera.lookAt(eyePos.clone().addScaledVector(fwd, 32.0));
-      if (Math.abs(this.camera.fov - 24) > 0.05) {
-        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 24, 1 - Math.exp(-18 * dt));
+      if (Math.abs(this.camera.fov - 28) > 0.05) {
+        this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, 28, 1 - Math.exp(-14 * dt));
         this.camera.updateProjectionMatrix();
       }
       return;
@@ -1862,39 +2633,57 @@ class HideAndThrowGame {
 
     if (this.player) this.player.root.visible = true;
 
-    const lateralOffset =
-      this.smoothShoulder * camCfg.tpsShoulderOffsetM +
-      this.player.peekAlpha * this.constants.player.peekOffsetM;
+    const lateralOffset = isHB
+      ? 0
+      : this.smoothShoulder * camCfg.tpsShoulderOffsetM +
+        this.player.peekAlpha * this.constants.player.peekOffsetM;
 
     const pivot = new THREE.Vector3(
       this.player.position.x,
-      this.player.position.y + eyeHeight,
+      this.smoothPlayerY + baseHeight,
       this.player.position.z
     ).addScaledVector(right, lateralOffset);
 
     const desiredBack = fwd.clone().multiplyScalar(-1);
-    let armDist = camCfg.tpsDistanceM;
-    const wallHit = this.arena.raycastObstacles(pivot, desiredBack, armDist + 0.25);
+    const targetArm = isHB ? 6.2 : camCfg.tpsDistanceM;
+    let clampedArm = targetArm;
+    const wallHit = this.arena.raycastObstacles(pivot, desiredBack, targetArm + 0.35);
     if (wallHit) {
-      armDist = Math.max(0.75, wallHit.distance - 0.28);
+      clampedArm = Math.max(1.4, wallHit.distance - 0.32);
     }
+    const armRate = clampedArm < this.smoothArmDist ? 18 : 7;
+    this.smoothArmDist = THREE.MathUtils.lerp(this.smoothArmDist, clampedArm, 1 - Math.exp(-armRate * dt));
 
-    const desiredCamPos = pivot.clone().addScaledVector(desiredBack, armDist);
+    const desiredCamPos = pivot.clone().addScaledVector(desiredBack, this.smoothArmDist);
 
-    // Subtle arcade camera shake on throw/hit
+    // Ultra-subtle micro shake only (prevents motion sickness)
     if (this.cameraShake > 0.002) {
-      desiredCamPos.x += (Math.random() - 0.5) * this.cameraShake;
-      desiredCamPos.y += (Math.random() - 0.5) * this.cameraShake;
-      this.cameraShake = Math.max(0, this.cameraShake - dt * 1.4);
+      desiredCamPos.x += (Math.random() - 0.5) * this.cameraShake * 0.4;
+      desiredCamPos.y += (Math.random() - 0.5) * this.cameraShake * 0.4;
+      this.cameraShake = Math.max(0, this.cameraShake - dt * 2.2);
     }
 
-    this.camera.position.copy(desiredCamPos);
-    const lookPoint = pivot.clone().addScaledVector(fwd, 28.0);
-    this.camera.lookAt(lookPoint);
+    const desiredLookPoint = pivot.clone().addScaledVector(fwd, 28.0);
+    if (!this.smoothCamPos || !this.smoothLookAt) {
+      this.smoothCamPos = desiredCamPos.clone();
+      this.smoothLookAt = desiredLookPoint.clone();
+    } else {
+      const posAlpha = 1 - Math.exp(-16 * dt);
+      const lookAlpha = 1 - Math.exp(-22 * dt);
+      this.smoothCamPos.lerp(desiredCamPos, posAlpha);
+      this.smoothLookAt.lerp(desiredLookPoint, lookAlpha);
+    }
 
-    const targetFov = this.player.isCharging ? camCfg.chargeFovDeg : camCfg.defaultFovDeg;
+    this.camera.position.copy(this.smoothCamPos);
+    this.camera.lookAt(this.smoothLookAt);
+
+    const targetFov = isHB
+      ? 68
+      : this.player.isCharging
+      ? camCfg.chargeFovDeg
+      : camCfg.defaultFovDeg;
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
-      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-12 * dt));
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, targetFov, 1 - Math.exp(-8 * dt));
       this.camera.updateProjectionMatrix();
     }
   }
@@ -1904,17 +2693,32 @@ class HideAndThrowGame {
     const rawDt = Math.min((now - this.lastTime) / 1000, 0.05);
     this.lastTime = now;
 
-    // FPS tracking
+    // FPS tracking + Adaptive Auto-Performance Guard (prevents lag on weaker GPUs!)
     this.fpsAccum += rawDt;
     this.fpsFrames += 1;
-    if (this.fpsAccum >= 0.4) {
+    if (this.fpsAccum >= 0.5) {
       this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
-      this.dom.debugFps.textContent = `FPS: ${this.currentFps} | Players: ${this.characters.length} | Active Rocks: ${this.rockSystem.projectiles.length}`;
+      if (this.currentFps < 38 && this.renderer) {
+        this._lowFpsStrikes = (this._lowFpsStrikes || 0) + 1;
+        if (this._lowFpsStrikes >= 3 && this.renderer.getPixelRatio() > 1.0) {
+          this.renderer.setPixelRatio(1.0);
+          this._lowFpsStrikes = 0;
+        }
+      } else {
+        this._lowFpsStrikes = 0;
+      }
+      if (!this.dom.debugDrawer.classList.contains("hidden")) {
+        this.dom.debugFps.textContent = `FPS: ${this.currentFps} | Players: ${this.characters.length} | Active Rocks: ${this.rockSystem.projectiles.length}`;
+      }
       if (this.dom.perfHud) {
         const pingTxt = this.isOnline && this.pingMs !== null ? ` · Ping: ${this.pingMs}ms` : "";
-        this.dom.perfHud.textContent = `FPS: ${this.currentFps}${pingTxt}`;
+        const perfTxt = `FPS: ${this.currentFps}${pingTxt}`;
+        if (this._hudCache.perfTxt !== perfTxt) {
+          this._hudCache.perfTxt = perfTxt;
+          this.dom.perfHud.textContent = perfTxt;
+        }
       }
     }
 
@@ -1938,6 +2742,7 @@ class HideAndThrowGame {
     let arcStatus = { hitEnemy: false, fullPower: false };
 
     if (this.mode === "playing") {
+      const isHB = this.selectedMap === "handball" && this.handball;
       // 1. Update Local Player Input
       if (this.player.alive) {
         // Keyboard arrow fallback aiming when pointer isn't locked
@@ -1954,24 +2759,50 @@ class HideAndThrowGame {
         const moveFwd = (this.keys.has("KeyW") ? 1 : 0) - (this.keys.has("KeyS") ? 1 : 0);
         const moveStrafe = (this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0);
 
-        const fwdX = Math.sin(this.player.yaw);
-        const fwdZ = Math.cos(this.player.yaw);
-        const rightX = -Math.cos(this.player.yaw);
-        const rightZ = Math.sin(this.player.yaw);
+        const moveWorld = new THREE.Vector3();
+        if (isHB && this.handball.cameraStyle === "broadcast") {
+          // Direct court movement in Broadcast Cam (W = toward Red Goal -Z, D = right +X)
+          moveWorld.set(moveStrafe, 0, -moveFwd);
+          if (moveWorld.lengthSq() > 0.01) {
+            moveWorld.normalize();
+            if (this.player.isCharging) {
+              this.player.yaw = Math.atan2(0 - this.player.position.x, this.handball.court.redGoalZ - this.player.position.z);
+            } else {
+              this.player.yaw = Math.atan2(moveWorld.x, moveWorld.z);
+            }
+          } else if (this.player.isCharging) {
+            this.player.yaw = Math.atan2(0 - this.player.position.x, this.handball.court.redGoalZ - this.player.position.z);
+          }
+        } else {
+          const fwdX = Math.sin(this.player.yaw);
+          const fwdZ = Math.cos(this.player.yaw);
+          const rightX = -Math.cos(this.player.yaw);
+          const rightZ = Math.sin(this.player.yaw);
+          moveWorld.set(fwdX * moveFwd + rightX * moveStrafe, 0, fwdZ * moveFwd + rightZ * moveStrafe);
+          if (moveWorld.lengthSq() > 1) moveWorld.normalize();
+        }
 
-        const moveWorld = new THREE.Vector3(
-          fwdX * moveFwd + rightX * moveStrafe,
-          0,
-          fwdZ * moveFwd + rightZ * moveStrafe
-        );
-        if (moveWorld.lengthSq() > 1) moveWorld.normalize();
+        if (isHB) {
+          moveWorld.multiplyScalar(this.handball.getPlayerMoveSpeedMultiplier());
+        } else {
+          let speedMult = 1.0;
+          if (this.player.voltSpeedTimer > 0) {
+            this.player.voltSpeedTimer = Math.max(0, this.player.voltSpeedTimer - dt);
+            speedMult *= 1.4;
+          }
+          if (this.powerups && this.powerups.buffs.turbo > 0) {
+            speedMult *= 1.32;
+          }
+          moveWorld.multiplyScalar(speedMult);
+        }
 
-        // Peek Q (-1 left) / E (+1 right)
-        this.player.peekInput = (this.keys.has("KeyE") ? 1 : 0) - (this.keys.has("KeyQ") ? 1 : 0);
+        // Peek Q (-1 left) / E (+1 right) only in Classic Arena
+        this.player.peekInput = isHB ? 0 : (this.keys.has("KeyE") ? 1 : 0) - (this.keys.has("KeyQ") ? 1 : 0);
 
-        // Charge rock throw
+        // Charge throw (Rock or Handball — faster 0.45s full charge in Handball Arcade!)
         if (this.player.isCharging) {
-          this.player.chargeAlpha = Math.min(1, this.player.chargeAlpha + dt / this.constants.rock.maxChargeTimeSec);
+          const chargeTime = isHB ? 0.45 : this.constants.rock.maxChargeTimeSec;
+          this.player.chargeAlpha = Math.min(1, this.player.chargeAlpha + dt / chargeTime);
           if (!this.fullChargeDingPlayed && this.player.chargeAlpha >= this.constants.rock.fullChargeThreshold) {
             this.fullChargeDingPlayed = true;
             this.sound.playFullChargeReady();
@@ -1981,120 +2812,192 @@ class HideAndThrowGame {
         }
 
         this.player.updatePhysics(dt, moveWorld, this.arena);
-
-        // Expire Blink mark or Hawkeye scope cleanly when duration runs out
-        if (this.player.heroId === "blink" && this.player.markPos && this.player.markTimer <= 0) {
-          const hero = getHeroById("blink");
-          this.player.markPos = null;
-          this.player.skillMaxCooldown = hero.cancelCooldownSec;
-          this.player.skillCooldown = hero.cancelCooldownSec;
-          this._clearBeaconMesh(this.player.id);
-          if (this.isOnline) this.net.sendSkill({ action: "mark_clear" });
+        if (this.player._jumpPadCooldown > 0) {
+          this.player._jumpPadCooldown = Math.max(0, this.player._jumpPadCooldown - dt);
         }
-        if (this.player.heroId === "hawkeye" && this.player.scopeActive && this.player.scopeTimer <= 0) {
-          this._exitLocalScope(false);
-        }
-        if (this.player._empowerActiveFlag && this.player.empowerTimer <= 0) {
-          this.player._empowerActiveFlag = false;
-          this.player.empowerMaxCooldown = EMPOWER_CONFIG.cancelCooldownSec;
-          this.player.empowerCooldown = EMPOWER_CONFIG.cancelCooldownSec;
+        if (!isHB && this.arena.tryTriggerJumpPad && this.arena.tryTriggerJumpPad(this.player)) {
+          this.sound.playJumpPad();
+          this._spawnCombatPopup("🚀 BỆ PHÓNG BAY CAO!", true);
         }
 
-        if (this.isOnline) {
-          const nearbyPile = this.arena.findNearbyAvailablePile(this.player);
-          if (nearbyPile) {
-            this.arena.setPileAvailable(nearbyPile.id, false);
-            this.net.sendPickup(nearbyPile.id);
+        // Update 3D Power-Up Orbs (works in all offline modes!)
+        if (!this.isOnline && this.powerups) {
+          this.powerups.update(dt, elapsed, this.player, (orb) => {
+            this.sound.playPowerup();
+            this._spawnCombatPopup(`${orb.icon} ${orb.label}`, true);
+            if (!isHB) {
+              if (orb.id === "heal") {
+                this.player.health = Math.min(this.player.maxHealth, this.player.health + 2);
+              } else if (orb.id === "ammo") {
+                this.player.rocks = this.player.maxRocks;
+                this.player.empowerTimer = EMPOWER_CONFIG.durationSec;
+                this.player._empowerActiveFlag = true;
+              }
+            }
+          });
+        }
+
+        if (!isHB) {
+          // Expire Blink mark or Hawkeye scope cleanly when duration runs out
+          if (this.player.heroId === "blink" && this.player.markPos && this.player.markTimer <= 0) {
+            const hero = getHeroById("blink");
+            this.player.markPos = null;
+            this.player.skillMaxCooldown = hero.cancelCooldownSec;
+            this.player.skillCooldown = hero.cancelCooldownSec;
+            this._clearBeaconMesh(this.player.id);
+            if (this.isOnline) this.net.sendSkill({ action: "mark_clear" });
+          }
+          if (this.player.heroId === "hawkeye" && this.player.scopeActive && this.player.scopeTimer <= 0) {
+            this._exitLocalScope(false);
+          }
+          if (this.player._empowerActiveFlag && this.player.empowerTimer <= 0) {
+            this.player._empowerActiveFlag = false;
+            this.player.empowerMaxCooldown = EMPOWER_CONFIG.cancelCooldownSec;
+            this.player.empowerCooldown = EMPOWER_CONFIG.cancelCooldownSec;
+          }
+
+          if (this.isOnline) {
+            const nearbyPile = this.arena.findNearbyAvailablePile(this.player);
+            if (nearbyPile) {
+              this.arena.setPileAvailable(nearbyPile.id, false);
+              this.net.sendPickup(nearbyPile.id);
+              this.sound.playPickup();
+            }
+            this.netSendAccum += dt;
+            if (this.netSendAccum >= 0.04) {
+              this.netSendAccum = 0;
+              this.net.sendState({
+                x: this.player.position.x,
+                y: this.player.position.y,
+                z: this.player.position.z,
+                vx: this.player.velocity.x,
+                vy: this.player.velocity.y,
+                vz: this.player.velocity.z,
+                yaw: this.player.yaw,
+                pitch: this.player.pitch,
+                crouching: this.player.crouching,
+                peek: this.player.peekInput,
+                charging: this.player.isCharging,
+                chargeAlpha: this.player.chargeAlpha,
+                scopeActive: this.player.scopeActive,
+              });
+            }
+          } else if (this.arena.tryPickupRock(this.player)) {
             this.sound.playPickup();
           }
-          this.netSendAccum += dt;
-          if (this.netSendAccum >= 0.04) {
-            this.netSendAccum = 0;
-            this.net.sendState({
-              x: this.player.position.x,
-              y: this.player.position.y,
-              z: this.player.position.z,
-              vx: this.player.velocity.x,
-              vy: this.player.velocity.y,
-              vz: this.player.velocity.z,
-              yaw: this.player.yaw,
-              pitch: this.player.pitch,
-              crouching: this.player.crouching,
-              peek: this.player.peekInput,
-              charging: this.player.isCharging,
-              chargeAlpha: this.player.chargeAlpha,
-              scopeActive: this.player.scopeActive,
-            });
+
+          // Passive emergency rock regen when completely empty (offline) so player never feels stranded
+          if (!this.isOnline) {
+            if (this.player.rocks <= 0) {
+              this.rockRegenTimer += dt;
+              if (this.rockRegenTimer >= 3.2) {
+                this.rockRegenTimer = 0;
+                this.player.rocks = 1;
+                this.sound.playPickup();
+                this._spawnCombatPopup("+1 ĐÁ TỰ HỒI!", false);
+              }
+            } else {
+              this.rockRegenTimer = 0;
+            }
           }
-        } else if (this.arena.tryPickupRock(this.player)) {
-          this.sound.playPickup();
         }
       } else {
         this.player.updatePhysics(dt, new THREE.Vector3(), this.arena);
-        if (!this.isOnline && this.player.respawnTimer <= 0) {
+        if (!isHB && !this.isOnline && this.player.respawnTimer <= 0) {
           this.player.respawnAt(this._chooseSafeSpawn(this.player));
         }
       }
 
-      // 2. Update AI Bots (Offline) OR Remote Player Interpolation (Online)
-      if (this.isOnline) {
-        const lerpAlpha = 1 - Math.exp(-16 * dt);
-        for (const entry of this.remotePlayers.values()) {
-          const rc = entry.char;
-          if (!rc.alive) {
-            rc.respawnTimer = Math.max(0, rc.respawnTimer - dt);
-            continue;
-          }
-          rc.position.lerp(entry.targetPos, lerpAlpha);
-          rc.velocity.lerp(entry.targetVel, lerpAlpha);
-          let dyaw = entry.targetYaw - rc.yaw;
-          while (dyaw > Math.PI) dyaw -= Math.PI * 2;
-          while (dyaw < -Math.PI) dyaw += Math.PI * 2;
-          rc.yaw += dyaw * lerpAlpha;
-          rc.pitch = THREE.MathUtils.lerp(rc.pitch, entry.targetPitch, lerpAlpha);
-          rc.onGround = rc.position.y <= 0.55;
-        }
+      if (isHB) {
+        // 2. Update Handball Match, Ball Physics, Rules & 3v3 AI
+        this.handball.update(dt, elapsed, this.characters, this.player, this.botDifficulty);
       } else {
-        for (const bot of this.bots) {
-          if (bot.char.alive) {
-            const botMove =
-              this.cameraMode === "orbit"
-                ? new THREE.Vector3()
-                : bot.update(dt, this.characters, this.sound, (ch, act) => this._handleBotSkillAction(ch, act));
-            bot.char.updatePhysics(dt, botMove, this.arena);
-            if (bot.char.heroId === "blink" && bot.char.markPos && bot.char.markTimer <= 0) {
-              bot.char.markPos = null;
-              this._clearBeaconMesh(bot.char.id);
+        // 2. Update AI Bots (Offline) OR Remote Player Interpolation (Online)
+        if (this.isOnline) {
+          const lerpAlpha = 1 - Math.exp(-16 * dt);
+          for (const entry of this.remotePlayers.values()) {
+            const rc = entry.char;
+            if (!rc.alive) {
+              rc.respawnTimer = Math.max(0, rc.respawnTimer - dt);
+              continue;
             }
-            if (bot.char.heroId === "hawkeye" && bot.char.scopeActive && bot.char.scopeTimer <= 0) {
-              bot.char.scopeActive = false;
-            }
-            this.arena.tryPickupRock(bot.char);
-          } else {
-            bot.char.updatePhysics(dt, new THREE.Vector3(), this.arena);
-            if (bot.char.respawnTimer <= 0) {
-              bot.char.respawnAt(this._chooseSafeSpawn(bot.char));
+            rc.position.lerp(entry.targetPos, lerpAlpha);
+            rc.velocity.lerp(entry.targetVel, lerpAlpha);
+            let dyaw = entry.targetYaw - rc.yaw;
+            while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+            while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+            rc.yaw += dyaw * lerpAlpha;
+            rc.pitch = THREE.MathUtils.lerp(rc.pitch, entry.targetPitch, lerpAlpha);
+            rc.onGround = rc.position.y <= 0.55;
+          }
+        } else {
+          for (const bot of this.bots) {
+            if (bot.char.alive) {
+              const botMove =
+                this.cameraMode === "orbit"
+                  ? new THREE.Vector3()
+                  : bot.update(dt, this.characters, this.sound, (ch, act) => this._handleBotSkillAction(ch, act));
+              bot.char.updatePhysics(dt, botMove, this.arena);
+              if (bot.char._jumpPadCooldown > 0) {
+                bot.char._jumpPadCooldown = Math.max(0, bot.char._jumpPadCooldown - dt);
+              }
+              if (this.arena.tryTriggerJumpPad && this.arena.tryTriggerJumpPad(bot.char)) {
+                if (this.player && bot.char.position.distanceTo(this.player.position) < 22) {
+                  this.sound.playJumpPad();
+                }
+              }
+              if (bot.char.heroId === "blink" && bot.char.markPos && bot.char.markTimer <= 0) {
+                bot.char.markPos = null;
+                this._clearBeaconMesh(bot.char.id);
+              }
+              if (bot.char.heroId === "hawkeye" && bot.char.scopeActive && bot.char.scopeTimer <= 0) {
+                bot.char.scopeActive = false;
+              }
+              this.arena.tryPickupRock(bot.char);
+              // Bots brawl hand-to-hand when face-to-face (< 1.95m) or out of rocks!
+              if (this.cameraMode !== "orbit" && bot.char.meleeCooldown <= 0) {
+                for (const tgt of this.characters) {
+                  if (tgt === bot.char || !tgt.alive) continue;
+                  const dist = bot.char.position.distanceTo(tgt.position);
+                  if (dist < 1.9 && (bot.char.rocks <= 0 || Math.random() < 0.04)) {
+                    bot.char.yaw = Math.atan2(tgt.position.x - bot.char.position.x, tgt.position.z - bot.char.position.z);
+                    this._performMeleeAttack(bot.char);
+                    break;
+                  }
+                }
+              }
+            } else {
+              bot.char.updatePhysics(dt, new THREE.Vector3(), this.arena);
+              if (bot.char.respawnTimer <= 0) {
+                bot.char.respawnAt(this._chooseSafeSpawn(bot.char));
+              }
             }
           }
         }
-      }
 
-      // 3. Update Flying Rocks & Particles
-      this.rockSystem.update(dt, this.characters, {
-        onCharacterHit: (ev) => this._handleRockHit(ev),
-        onShieldBlock: (ev) => {
-          this.sound.playShieldBlock();
-          if (ev.attacker === this.player) {
-            this._spawnCombatPopup("BỊ CHẶN BỞI LÁ CHẮN!", false);
-          }
-        },
-        onEmpowerImpact: (pt) => {
-          if (this.player && pt.distanceTo(this.player.position) < 24) {
-            this.sound.playEmpowerImpact();
-          }
-        },
-        onBounce: () => this.sound.playBounce(),
-      });
+        // 3. Update Flying Rocks & Particles
+        this.rockSystem.update(dt, this.characters, {
+          onCharacterHit: (ev) => this._handleRockHit(ev),
+          onPerfectCatch: (ev) => {
+            this.sound.playPerfectCatch();
+            if (ev.catcher === this.player) {
+              this._spawnCombatPopup("🛡️ BẮT ĐÁ PHẢN CÔNG! (+1 ĐÁ & CƯỜNG HÓA!)", true);
+            }
+          },
+          onShieldBlock: (ev) => {
+            this.sound.playShieldBlock();
+            if (ev.attacker === this.player) {
+              this._spawnCombatPopup("BỊ CHẶN BỞI LÁ CHẮN!", false);
+            }
+          },
+          onEmpowerImpact: (pt) => {
+            if (this.player && pt.distanceTo(this.player.position) < 24) {
+              this.sound.playEmpowerImpact();
+            }
+          },
+          onBounce: () => this.sound.playBounce(),
+        });
+      }
     }
 
     // Animate 3D Teleport Beacons
@@ -2114,10 +3017,21 @@ class HideAndThrowGame {
     this._updateCamera(dt, elapsed);
 
     // 6. Update 3D Trajectory Arc Preview after camera has synced
-    if (this.mode === "playing" && this.player.alive && this.player.isCharging && this.player.rocks > 0) {
+    if (this.selectedMap === "handball" && this.handball) {
+      this.rockSystem.hideTrajectory();
+      if (this.mode === "playing" && this.player.isCharging && this.handball.isPlayerHolding(this.player)) {
+        const { muzzle, dir } = this._computePlayerAimVector();
+        const isAir = !this.player.onGround && this.player.position.y > 0.18;
+        const strafeCurve = (this.keys.has("KeyD") ? 1 : 0) - (this.keys.has("KeyA") ? 1 : 0);
+        arcStatus = this.handball.updateTrajectoryPreview(muzzle, dir, this.player.chargeAlpha, isAir, strafeCurve);
+      } else {
+        this.handball.hideTrajectory();
+      }
+    } else if (this.mode === "playing" && this.player.alive && this.player.isCharging && this.player.rocks > 0) {
       const { muzzle, dir } = this._computePlayerAimVector();
       const isScoped = !!(this.player.scopeActive && this.player.heroId === "hawkeye");
       const isEmpowered = this.player.empowerTimer > 0;
+      const curveVec = this._computePlayerCurveVec();
       arcStatus = this.rockSystem.updateTrajectoryPreview(
         muzzle,
         dir,
@@ -2125,15 +3039,38 @@ class HideAndThrowGame {
         this.characters,
         this.player,
         isScoped,
-        isEmpowered
+        isEmpowered,
+        curveVec
       );
     } else {
       this.rockSystem.hideTrajectory();
     }
 
-    // 7. Update HUD
+    // 7. Update HUD, Power-Up Buff Pill & Live 2D Tactical Minimap (Minimap throttled to 30 FPS for zero stutter!)
     if (this.mode === "playing") {
       this._updateHud(dt, arcStatus);
+      if (this.dom.powerupBuffHud && this.powerups) {
+        const buffTxt = this.powerups.getActiveBuffText();
+        if (this._hudCache.buffTxt !== buffTxt) {
+          this._hudCache.buffTxt = buffTxt;
+          this.dom.powerupBuffHud.textContent = buffTxt;
+          this.dom.powerupBuffHud.classList.toggle("hidden", !buffTxt);
+        }
+      }
+      if (this.minimap) {
+        this._minimapAccum += dt;
+        if (this._minimapAccum >= 0.033) {
+          this._minimapAccum = 0;
+          this.minimap.render({
+            mapId: this.selectedMap,
+            arena: this.arena,
+            characters: this.characters,
+            player: this.player,
+            handball: this.selectedMap === "handball" ? this.handball : null,
+            powerups: this.powerups ? this.powerups.orbs : [],
+          });
+        }
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
@@ -2565,22 +3502,27 @@ class HideAndThrowGame {
       `;
     } else if (tab === "guide") {
       this.dom.metaModalBody.innerHTML = `
-        <h3 class="meta-section-title">Điều khiển &amp; Phím tắt tiện ích</h3>
+        <h3 class="meta-section-title">🪨 Đấu Trường Đá &amp; 🚀 Bệ Phóng (FFA)</h3>
         <div class="guide-grid">
-          <div class="guide-item"><kbd>W A S D</kbd> Di chuyển nhân vật</div>
-          <div class="guide-item"><kbd>Space</kbd> Nhảy qua vật cản</div>
-          <div class="guide-item"><kbd>C / Ctrl</kbd> Cúi nấp sau thùng gỗ</div>
-          <div class="guide-item"><kbd>Q / E</kbd> Nghiêng người Peek trái/phải</div>
-          <div class="guide-item"><kbd>V</kbd> Đổi góc nhìn vai trái / phải</div>
-          <div class="guide-item"><kbd>F</kbd> Kỹ năng Nhân vật (Lá Chắn / Dấu Ấn Tele / Scope AWP)</div>
-          <div class="guide-item"><kbd>Shift / G</kbd> Cường hóa đòn đánh (Mọi nhân vật: +1 ST, ném nhanh, sóng xung kích)</div>
-          <div class="guide-item"><kbd>Giữ LMB</kbd> Gồng lực &amp; ném đá (RMB hủy / Scope)</div>
-          <div class="guide-item"><kbd>T / Enter</kbd> Mở khung Chat (Enter gửi, Esc / ✕ / Click màn hình để đóng)</div>
-          <div class="guide-item"><kbd>1 2 3 4</kbd> Gửi nhanh Quick Emote</div>
-          <div class="guide-item"><kbd>P / ESC</kbd> Mở Menu Tạm Dừng</div>
-          <div class="guide-item"><kbd>F11</kbd> Bật/Tắt Toàn màn hình</div>
-          <div class="guide-item"><kbd>R</kbd> Chơi lại ván mới nhanh</div>
-          <div class="guide-item"><kbd>F1</kbd> Mở Art &amp; Animation Inspector</div>
+          <div class="guide-item"><kbd>W A S D</kbd> + <kbd>Space</kbd> Di chuyển, nhảy &amp; bay bằng Bệ Phóng Neon</div>
+          <div class="guide-item"><kbd>G</kbd> / <kbd>Chuột Giữa</kbd> / <kbd>LMB hết đá</kbd> <b>Đánh Tay Không Combo 3 Đòn 🥊</b> (Đòn 3 Uppercut hất tung &amp; cướp đá!)</div>
+          <div class="guide-item"><kbd>Q / E</kbd> + <kbd>LMB</kbd> Nghiêng Peek &amp; <b>Ném Đá Xoáy 🌀</b> vòng qua vật cản</div>
+          <div class="guide-item"><kbd>RMB</kbd> / <kbd>X</kbd> <b>Đỡ Đá Phản Công 🛡️</b> khi đá bay tới (+1 đá &amp; tự Cường Hóa!)</div>
+          <div class="guide-item"><kbd>F</kbd> Kỹ năng 4 Nhân vật (Lá Chắn / Tele / Scope AWP / Lướt Sấm Sét Volt)</div>
+          <div class="guide-item"><kbd>Shift</kbd> Cường hóa đòn đánh (Hỏa Quyền / Đá Nổ xung kích) · Ăn <b>Ngọc Power-Up</b></div>
+        </div>
+        <h3 class="meta-section-title" style="margin-top:14px">🤾 Sân Bóng Ném Arcade (3v3 vs Thủ Môn Pro)</h3>
+        <div class="guide-grid">
+          <div class="guide-item"><kbd>Giữ LMB</kbd> Gồng ném · <kbd>A / D</kbd> lúc ném để <b>Ném Xoáy Vòng Cung 🌀</b></div>
+          <div class="guide-item"><kbd>Space</kbd> + <kbd>LMB</kbd> <b>Siêu Ném ⚡</b> trên không lực cực mạnh</div>
+          <div class="guide-item"><kbd>G / F / LMB</kbd> (không cầm bóng) <b>Đấm / Đẩy Vai Cướp Bóng 🥊</b> làm choáng đối thủ</div>
+          <div class="guide-item"><kbd>RMB lúc gồng</kbd> / <kbd>X</kbd> <b>Động Tác Giả 🎭</b> lừa Thủ Môn Đỏ đổ người sai hướng!</div>
+          <div class="guide-item"><kbd>RMB / E</kbd> <b>Chuyền Lên Lực ⚡</b> qua lại với đồng đội (Cấp 3 MAX xuyên thủ môn!)</div>
+          <div class="guide-item"><kbd>Shift / Q</kbd> Tăng tốc lướt qua hậu vệ · <kbd>C</kbd> Đổi góc nhìn <b>Truyền Hình 📺</b></div>
+        </div>
+        <h3 class="meta-section-title" style="margin-top:14px">Phím tiện ích chung</h3>
+        <div class="guide-grid">
+          <div class="guide-item"><kbd>T / Enter</kbd> Chat · <kbd>1-4</kbd> Emote · <kbd>P / ESC</kbd> Tạm dừng · <kbd>R</kbd> Reset · <kbd>F11</kbd> Fullscreen</div>
         </div>
       `;
     }
@@ -2597,10 +3539,10 @@ class HideAndThrowGame {
         this.renderer.setPixelRatio(1);
         this.renderer.shadowMap.enabled = false;
       } else if (s.graphicsQuality === "medium") {
-        this.renderer.setPixelRatio(Math.min(dpr, 1.25));
+        this.renderer.setPixelRatio(Math.min(dpr, 1.15));
         this.renderer.shadowMap.enabled = true;
       } else {
-        this.renderer.setPixelRatio(Math.min(dpr, 2));
+        this.renderer.setPixelRatio(Math.min(dpr, 1.5));
         this.renderer.shadowMap.enabled = true;
       }
       this.renderer.shadowMap.needsUpdate = true;
@@ -2623,8 +3565,9 @@ class HideAndThrowGame {
     }
 
     const sky = eq.sky;
-    if (this.arena && sky) {
-      this.arena.setSkyTheme(sky.skyTop, sky.skyHorizon);
+    const skyHolder = this.classicArena || this.arena;
+    if (skyHolder && typeof skyHolder.setSkyTheme === "function" && sky) {
+      skyHolder.setSkyTheme(sky.skyTop, sky.skyHorizon);
       if (this.scene?.fog) this.scene.fog.color.set(sky.fogColor);
       if (this.hemiLight) {
         this.hemiLight.color.set(sky.hemiSky);
@@ -3102,6 +4045,32 @@ class HideAndThrowGame {
       } else {
         this._exitLocalScope(false);
       }
+      return;
+    }
+
+    if (hero.id === "volt") {
+      this.player.voltSpeedTimer = hero.durationSec;
+      this.player.skillMaxCooldown = hero.cooldownSec;
+      this.player.skillCooldown = hero.cooldownSec;
+      const fwdX = Math.sin(this.player.yaw);
+      const fwdZ = Math.cos(this.player.yaw);
+      this.player.velocity.x = fwdX * 14.5;
+      this.player.velocity.z = fwdZ * 14.5;
+      this.player.velocity.y = Math.max(this.player.velocity.y, 2.2);
+      this.player.squashZ = 1.22;
+      this.player.squashVel = -1.8;
+      this.rockSystem.spawnShockwave(this.player.position.clone().add(new THREE.Vector3(0, 0.3, 0)), 3.2, "#22D3EE");
+      this.sound.playJumpPad();
+      this._spawnCombatPopup("⚡ LƯỚT SẤM SÉT!", true);
+      for (const other of this.characters) {
+        if (other === this.player || !other.alive) continue;
+        const d = other.position.distanceTo(this.player.position);
+        if (d < 3.6) {
+          const push = new THREE.Vector3().subVectors(other.position, this.player.position).setY(0).normalize();
+          other.velocity.addScaledVector(push, 8.0);
+          other.velocity.y = Math.max(other.velocity.y, 3.0);
+        }
+      }
     }
   }
 
@@ -3252,6 +4221,10 @@ class HideAndThrowGame {
       stateClass = "skill-active";
       statusText = `SCOPE ${this.player.scopeTimer.toFixed(1)}s`;
       pct = (this.player.scopeTimer / hero.durationSec) * 100;
+    } else if (this.player.voltSpeedTimer > 0) {
+      stateClass = "skill-active";
+      statusText = `TỐC ĐỘ ${this.player.voltSpeedTimer.toFixed(1)}s`;
+      pct = (this.player.voltSpeedTimer / hero.durationSec) * 100;
     } else if (this.player.skillCooldown > 0) {
       stateClass = "skill-cooldown";
       statusText = `HỒI CHIÊU ${this.player.skillCooldown.toFixed(1)}s`;

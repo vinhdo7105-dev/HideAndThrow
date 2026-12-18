@@ -46,6 +46,21 @@ export const HEROES = [
     cooldownSec: 8.0,
     cancelCooldownSec: 4.0,
   },
+  {
+    id: "volt",
+    name: "VOLT",
+    role: "Tia Chớp",
+    icon: "⚡",
+    accentColor: "#22D3EE",
+    defaultPresetIdx: 3, // Gold
+    defaultHat: "beanie",
+    skillName: "Lướt Sấm Sét",
+    skillShort: "Lướt nhanh + Tốc 3.5s · CD 7s",
+    skillDesc: "Lướt cực nhanh theo hướng di chuyển, tăng +40% tốc chạy & đẩy lùi đối thủ gần.",
+    durationSec: 3.5,
+    cooldownSec: 7.0,
+    cancelCooldownSec: 7.0,
+  },
 ];
 
 export const EMPOWER_CONFIG = {

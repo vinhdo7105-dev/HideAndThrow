@@ -9,6 +9,14 @@ export class RockSystem {
     this.particles = [];
     this.shockwaves = [];
 
+    // Pre-allocated shared geometries & material cache (eliminates per-hit GC/GPU spikes!)
+    this._particleGeo = new THREE.DodecahedronGeometry(0.065, 0);
+    this._particleMats = new Map();
+    this._swRingGeo = new THREE.RingGeometry(0.15, 0.32, 24);
+    this._swDomeGeo = new THREE.SphereGeometry(0.25, 12, 10);
+    this._tmpVecA = new THREE.Vector3();
+    this._tmpVecB = new THREE.Vector3();
+
     // Pre-allocated 3D Trajectory Arc Preview (26 dots + landing ring)
     this.arcGroup = new THREE.Group();
     this.arcGroup.visible = false;
@@ -56,7 +64,7 @@ export class RockSystem {
     this.arcGroup.visible = false;
   }
 
-  updateTrajectoryPreview(origin, direction, chargeAlpha, characters, owner, scoped = false, empowered = false) {
+  updateTrajectoryPreview(origin, direction, chargeAlpha, characters, owner, scoped = false, empowered = false, curveVec = null) {
     this.arcGroup.visible = true;
     const speed = this.getThrowSpeed(chargeAlpha, scoped, empowered);
     const gravity = this.constants.rock.throwGravityMps2 * (scoped ? 0.55 : 1.0);
@@ -72,8 +80,10 @@ export class RockSystem {
     for (let i = 0; i < this.arcDots.length; i++) {
       const nextVel = vel.clone();
       nextVel.y -= gravity * dtStep;
+      if (curveVec) nextVel.addScaledVector(curveVec, dtStep);
       const nextPos = pos.clone().addScaledVector(vel, dtStep);
       nextPos.y -= 0.5 * gravity * dtStep * dtStep;
+      if (curveVec) nextPos.addScaledVector(curveVec, 0.5 * dtStep * dtStep);
 
       const segDelta = new THREE.Vector3().subVectors(nextPos, pos);
       const segLen = segDelta.length();
@@ -112,10 +122,13 @@ export class RockSystem {
     }
 
     const fullPower = chargeAlpha >= this.constants.rock.fullChargeThreshold;
+    const hasCurve = !!(curveVec && curveVec.lengthSq() > 1);
     const arcHex = hitEnemy
       ? this.constants.palette.arcTargetHit
       : empowered
       ? "#FF595E"
+      : hasCurve
+      ? "#22D3EE"
       : fullPower
       ? this.constants.palette.arcFullCharge
       : this.constants.palette.arcNormal;
@@ -137,17 +150,18 @@ export class RockSystem {
     return { hitEnemy, fullPower };
   }
 
-  spawnRock(owner, origin, direction, chargeAlpha, scoped = false, empowered = false) {
+  spawnRock(owner, origin, direction, chargeAlpha, scoped = false, empowered = false, curveVec = null) {
     const speed = this.getThrowSpeed(chargeAlpha, scoped, empowered);
     const fullCharge = chargeAlpha >= this.constants.rock.fullChargeThreshold;
     const rockGravity = this.constants.rock.throwGravityMps2 * (scoped ? 0.55 : 1.0);
+    const hasCurve = !!(curveVec && curveVec.lengthSq() > 1);
 
     const radiusMult = empowered ? 1.32 : fullCharge ? 1.24 : 1.0;
     const geo = new THREE.DodecahedronGeometry(this.constants.rock.rockRadiusM * radiusMult, 0);
     const mat = new THREE.MeshStandardMaterial({
-      color: empowered ? 0xffd166 : scoped ? 0xfef08a : this.constants.palette.rockColor,
-      emissive: empowered ? "#FF595E" : scoped ? "#38BDF8" : fullCharge ? this.constants.palette.arcFullCharge : owner.preset.shirt,
-      emissiveIntensity: empowered ? 0.95 : scoped ? 0.72 : fullCharge ? 0.55 : 0.16,
+      color: empowered ? 0xffd166 : hasCurve ? 0x67e8f9 : scoped ? 0xfef08a : this.constants.palette.rockColor,
+      emissive: empowered ? "#FF595E" : hasCurve ? "#22D3EE" : scoped ? "#38BDF8" : fullCharge ? this.constants.palette.arcFullCharge : owner.preset.shirt,
+      emissiveIntensity: empowered ? 0.95 : hasCurve ? 0.72 : scoped ? 0.72 : fullCharge ? 0.55 : 0.16,
       roughness: empowered ? 0.45 : 0.72,
       flatShading: true,
     });
@@ -157,7 +171,7 @@ export class RockSystem {
     this.scene.add(mesh);
 
     // Crisp ribbon trail
-    const trailMax = empowered ? 20 : scoped ? 18 : 14;
+    const trailMax = empowered ? 20 : hasCurve || scoped ? 18 : 14;
     const trailPositions = new Float32Array(trailMax * 3);
     for (let i = 0; i < trailMax; i++) {
       trailPositions[i * 3] = origin.x;
@@ -167,9 +181,9 @@ export class RockSystem {
     const trailGeo = new THREE.BufferGeometry();
     trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
     const trailMat = new THREE.LineBasicMaterial({
-      color: empowered ? "#FF595E" : scoped ? "#38BDF8" : fullCharge ? this.constants.palette.arcFullCharge : 0xffffff,
+      color: empowered ? "#FF595E" : hasCurve ? "#22D3EE" : scoped ? "#38BDF8" : fullCharge ? this.constants.palette.arcFullCharge : 0xffffff,
       transparent: true,
-      opacity: empowered ? 0.96 : scoped || fullCharge ? 0.92 : 0.62,
+      opacity: empowered ? 0.96 : hasCurve || scoped || fullCharge ? 0.92 : 0.62,
     });
     const trailLine = new THREE.Line(trailGeo, trailMat);
     this.scene.add(trailLine);
@@ -181,6 +195,7 @@ export class RockSystem {
       trailHistory: Array.from({ length: trailMax }, () => origin.clone()),
       position: origin.clone(),
       velocity: direction.clone().normalize().multiplyScalar(speed),
+      curveAccel: curveVec ? curveVec.clone() : null,
       gravity: rockGravity,
       scoped: !!scoped,
       empowered: !!empowered,
@@ -193,8 +208,28 @@ export class RockSystem {
     });
   }
 
+  /**
+   * Returns true if an enemy rock is heading directly toward `targetChar` within danger range
+   * so HUD can show a crisp "⚠️ ĐỠ ĐÁ! (RMB)" prompt!
+   */
+  hasIncomingThreat(targetChar) {
+    if (!targetChar || !targetChar.alive) return false;
+    const center = new THREE.Vector3(targetChar.position.x, targetChar.position.y + 1.0, targetChar.position.z);
+    for (const p of this.projectiles) {
+      if (p.owner === targetChar) continue;
+      const toMe = new THREE.Vector3().subVectors(center, p.position);
+      const dist = toMe.length();
+      if (dist > 8.5 || dist < 0.2) continue;
+      const speed = p.velocity.length();
+      if (speed < 6.0) continue;
+      const dot = toMe.divideScalar(dist).dot(p.velocity.clone().divideScalar(speed));
+      if (dot > 0.86) return true;
+    }
+    return false;
+  }
+
   spawnShockwave(position, radius = 2.3, colorHex = "#FF595E") {
-    const ringGeo = new THREE.RingGeometry(0.15, 0.32, 28);
+    if (this.shockwaves.length >= 10) this._removeShockwave(0);
     const ringMat = new THREE.MeshBasicMaterial({
       color: colorHex,
       side: THREE.DoubleSide,
@@ -202,19 +237,18 @@ export class RockSystem {
       opacity: 0.92,
       depthWrite: false,
     });
-    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    const ringMesh = new THREE.Mesh(this._swRingGeo, ringMat);
     ringMesh.position.set(position.x, Math.max(0.08, position.y), position.z);
     ringMesh.rotation.x = -Math.PI / 2;
     this.scene.add(ringMesh);
 
-    const domeGeo = new THREE.SphereGeometry(0.25, 14, 12);
     const domeMat = new THREE.MeshBasicMaterial({
       color: "#FF9F1C",
       transparent: true,
       opacity: 0.45,
       depthWrite: false,
     });
-    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+    const domeMesh = new THREE.Mesh(this._swDomeGeo, domeMat);
     domeMesh.position.copy(position);
     this.scene.add(domeMesh);
 
@@ -270,11 +304,26 @@ export class RockSystem {
     }
   }
 
+  _getParticleMat(colorHex) {
+    let mat = this._particleMats.get(colorHex);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color: colorHex });
+      this._particleMats.set(colorHex, mat);
+    }
+    return mat;
+  }
+
   spawnBurst(position, colorHex, count = 10, speed = 4.2) {
-    const geo = new THREE.DodecahedronGeometry(0.065, 0);
-    for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 });
-      const mesh = new THREE.Mesh(geo, mat);
+    // Cap particle pool cleanly so rapid brawls never drop FPS
+    const maxParticles = 56;
+    const spawnN = Math.min(count, 14);
+    while (this.particles.length + spawnN > maxParticles && this.particles.length > 0) {
+      const old = this.particles.shift();
+      this.scene.remove(old.mesh);
+    }
+    const mat = this._getParticleMat(colorHex);
+    for (let i = 0; i < spawnN; i++) {
+      const mesh = new THREE.Mesh(this._particleGeo, mat);
       mesh.position.copy(position);
       this.scene.add(mesh);
       const dir = new THREE.Vector3(
@@ -285,8 +334,8 @@ export class RockSystem {
       this.particles.push({
         mesh,
         velocity: dir.multiplyScalar(speed * (0.5 + Math.random() * 0.8)),
-        life: 0.34 + Math.random() * 0.18,
-        maxLife: 0.52,
+        life: 0.32 + Math.random() * 0.16,
+        maxLife: 0.48,
       });
     }
   }
@@ -304,6 +353,9 @@ export class RockSystem {
 
       const prevPos = p.position.clone();
       p.velocity.y -= (p.gravity || gravity) * dt;
+      if (p.curveAccel && p.bounces === 0) {
+        p.velocity.addScaledVector(p.curveAccel, dt);
+      }
       p.position.addScaledVector(p.velocity, dt);
 
       const segDelta = new THREE.Vector3().subVectors(p.position, prevPos);
@@ -316,6 +368,24 @@ export class RockSystem {
 
       if (charHit && (!obsHit || charHit.distance <= obsHit.distance)) {
         const victim = charHit.character;
+
+        // PERFECT CATCH / DEFLECT (Knockout City-inspired parry!)
+        if (victim.catchWindowTimer > 0) {
+          victim.catchWindowTimer = 0;
+          victim.rocks = Math.min(victim.maxRocks, victim.rocks + 1);
+          victim.empowerTimer = 4.2;
+          victim._empowerActiveFlag = true;
+          victim.squashZ = 1.22;
+          victim.squashVel = -1.8;
+          this.spawnShockwave(charHit.point, 2.2, "#22D3EE");
+          this.spawnBurst(charHit.point, "#22D3EE", 16, 5.8);
+          if (callbacks.onPerfectCatch) {
+            callbacks.onPerfectCatch({ catcher: victim, attacker: p.owner, point: charHit.point });
+          }
+          this._removeProjectile(i);
+          continue;
+        }
+
         const isDirect = p.bounces === 0;
         const isHeadshot = charHit.isHeadshot;
         const isFull = isDirect && p.fullCharge;
@@ -399,9 +469,10 @@ export class RockSystem {
       p.mesh.rotation.y += p.spin.y * dt;
       p.mesh.rotation.z += p.spin.z * dt;
 
-      // Update trail
-      p.trailHistory.pop();
-      p.trailHistory.unshift(p.position.clone());
+      // Update trail (reuse popped Vector3 — ZERO allocation per frame!)
+      const reusedPt = p.trailHistory.pop();
+      reusedPt.copy(p.position);
+      p.trailHistory.unshift(reusedPt);
       const posAttr = p.trailLine.geometry.getAttribute("position");
       for (let t = 0; t < p.trailHistory.length; t++) {
         const pt = p.trailHistory[t];
@@ -410,13 +481,12 @@ export class RockSystem {
       posAttr.needsUpdate = true;
     }
 
-    // Update impact particles
+    // Update impact particles (shared geo & cached material — zero GC!)
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
       if (pt.life <= 0) {
         this.scene.remove(pt.mesh);
-        pt.mesh.material.dispose();
         this.particles.splice(i, 1);
         continue;
       }
@@ -424,7 +494,6 @@ export class RockSystem {
       pt.mesh.position.addScaledVector(pt.velocity, dt);
       const frac = pt.life / pt.maxLife;
       pt.mesh.scale.setScalar(Math.max(0.05, frac));
-      pt.mesh.material.opacity = frac;
     }
 
     // Update shockwave rings
@@ -448,10 +517,8 @@ export class RockSystem {
   _removeShockwave(index) {
     const sw = this.shockwaves[index];
     this.scene.remove(sw.ringMesh);
-    sw.ringMesh.geometry.dispose();
     sw.ringMesh.material.dispose();
     this.scene.remove(sw.domeMesh);
-    sw.domeMesh.geometry.dispose();
     sw.domeMesh.material.dispose();
     this.shockwaves.splice(index, 1);
   }
@@ -484,12 +551,14 @@ export class RockSystem {
     const segLen = seg.length();
     if (segLen < 1e-5) return null;
 
+    const playerAssistBonus = owner && !owner.isBot ? 0.16 : 0.0;
+
     for (const c of characters) {
       if (!c.alive || c === owner) continue;
 
       // 1. Headshot sphere check (follows Crouch & Q/E Peek!)
       const headCenter = c.getHeadWorldPosition();
-      const headR = this.constants.player.headHitboxRadiusM + rockR;
+      const headR = this.constants.player.headHitboxRadiusM + rockR + playerAssistBonus * 0.7;
       const headDist = this._closestPointOnSegment(p0, p1, headCenter);
       if (headDist.distSq <= headR * headR) {
         const travel = headDist.t * segLen;
@@ -512,7 +581,7 @@ export class RockSystem {
       const pt = bodyCheck.closest;
       const dx = pt.x - c.position.x;
       const dz = pt.z - c.position.z;
-      const bodyR = this.constants.player.capsuleRadiusM + rockR;
+      const bodyR = this.constants.player.capsuleRadiusM + rockR + playerAssistBonus;
 
       if (
         pt.y >= c.position.y - 0.05 &&

@@ -76,6 +76,22 @@ export const ACHIEVEMENTS = [
     rewardCoins: 150,
     check: (p) => p.ownedItems.length >= 7,
   },
+  {
+    id: "handball_star",
+    icon: "🤾",
+    name: "Ngôi Sao Bóng Ném",
+    desc: "Chơi ít nhất 1 trận ở Sân Bóng Ném Arcade.",
+    rewardCoins: 100,
+    check: (p) => (p.history || []).some((h) => h.mode === "Handball"),
+  },
+  {
+    id: "jump_pad_ace",
+    icon: "🚀",
+    name: "Phi Công Bệ Phóng",
+    desc: "Hoàn thành 1 trận ở Đấu Trường Bệ Phóng.",
+    rewardCoins: 110,
+    check: (p) => (p.history || []).some((h) => h.mode === "JumpPad"),
+  },
 ];
 
 export const DAILY_QUESTS = [
@@ -114,6 +130,8 @@ export const SHOP_ITEMS = [
   { id: "title_sniper", category: "title", name: "Thiện Xạ Đá", price: 80, preview: "🎯 Thiện Xạ Đá", desc: "Dành cho những tay ném chuẩn xác từng pixel." },
   { id: "title_ninja", category: "title", name: "Vua Nấp", price: 120, preview: "🥷 Vua Nấp", desc: "Ẩn sau thùng gỗ, lấp ló tung đòn bất ngờ." },
   { id: "title_legend", category: "title", name: "Huyền Thoại Sân Đấu", price: 220, preview: "👑 Huyền Thoại", desc: "Danh hiệu tối thượng của bậc thầy Hide & Throw." },
+  { id: "title_handball", category: "title", name: "Vua Bóng Ném", price: 100, preview: "🤾 Vua Bóng Ném", desc: "Chủ nhân của những cú Siêu Ném cháy lưới." },
+  { id: "title_volt", category: "title", name: "Tia Chớp Sân Đấu", price: 130, preview: "⚡ Tia Chớp", desc: "Tốc độ xé gió trên mọi bản đồ." },
 
   // Crosshair styles/colors (purely visual)
   { id: "ch_default", category: "crosshair", name: "Chữ Thập Trắng", price: 0, styleClass: "", colorClass: "", preview: "✛", desc: "Tâm ngắm arcade cổ điển sắc nét." },

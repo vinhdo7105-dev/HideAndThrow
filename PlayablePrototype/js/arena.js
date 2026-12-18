@@ -1,17 +1,17 @@
 import * as THREE from "../vendor/three.module.min.js";
 
-function createFloorTexture(palette) {
+function createFloorTexture(palette, theme = null) {
   const canvas = document.createElement("canvas");
   canvas.width = 1024;
   canvas.height = 1024;
   const ctx = canvas.getContext("2d");
 
-  // Warm clean court sand base
-  ctx.fillStyle = palette.floorBase;
+  // Floor base (warm sand for Classic, cyber slate for Neon Jump-Pad)
+  ctx.fillStyle = (theme && theme.floorBase) || palette.floorBase;
   ctx.fillRect(0, 0, 1024, 1024);
 
   // Subtle stylized tile grid
-  ctx.strokeStyle = "rgba(180, 145, 105, 0.18)";
+  ctx.strokeStyle = (theme && theme.gridColor) || "rgba(180, 145, 105, 0.18)";
   ctx.lineWidth = 2;
   const step = 64;
   for (let i = 0; i <= 1024; i += step) {
@@ -27,11 +27,11 @@ function createFloorTexture(palette) {
 
   // Center tactical quarry square zone
   const centerPad = 330;
-  ctx.fillStyle = palette.floorAccent;
+  ctx.fillStyle = (theme && theme.floorAccent) || palette.floorAccent;
   ctx.fillRect(512 - centerPad / 2, 512 - centerPad / 2, centerPad, centerPad);
 
-  // Clean crisp court lines (just volleyball aesthetic)
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.90)";
+  // Clean crisp court lines
+  ctx.strokeStyle = (theme && theme.lineColor) || "rgba(255, 255, 255, 0.90)";
   ctx.lineWidth = 8;
   ctx.strokeRect(36, 36, 952, 952);
   ctx.strokeRect(512 - centerPad / 2, 512 - centerPad / 2, centerPad, centerPad);
@@ -142,11 +142,12 @@ function createConcreteTexture(baseHex, topHex) {
 }
 
 export class Arena {
-  constructor(scene, arenaData, constants) {
+  constructor(scene, arenaData, constants, options = {}) {
     this.scene = scene;
     this.arenaData = arenaData;
     this.constants = constants;
     this.palette = constants.palette;
+    this.theme = arenaData.theme || null;
     this.halfW = arenaData.bounds.width * 0.5;
     this.halfD = arenaData.bounds.depth * 0.5;
 
@@ -154,13 +155,37 @@ export class Arena {
     this.colliders = [];
     this.obstacleMeshes = [];
     this.rockPiles = [];
+    this.jumpPads = [];
     this.coverAnchors = [];
+    this.decorAnimItems = [];
+    this.worldGroup = new THREE.Group();
+    this.scene.add(this.worldGroup);
 
-    this._buildSkyAndBackdrop();
+    if (options.buildSky !== false) {
+      this._buildSkyAndBackdrop();
+    } else {
+      this._buildOuterGroundOnly();
+    }
     this._buildFloorAndBounds();
     this._buildCoverObjects();
     this._buildRockPiles();
+    this._buildJumpPads();
+    this._buildEnvironmentDecor();
     this._buildCoverAnchors();
+  }
+
+  _buildOuterGroundOnly() {
+    const outerGround = new THREE.Mesh(
+      new THREE.PlaneGeometry(200, 200),
+      new THREE.MeshLambertMaterial({ color: (this.theme && this.theme.outerGround) || "#93C572" })
+    );
+    outerGround.rotation.x = -Math.PI / 2;
+    outerGround.position.y = -0.06;
+    this.worldGroup.add(outerGround);
+  }
+
+  setVisible(visible) {
+    this.worldGroup.visible = !!visible;
   }
 
   _buildSkyAndBackdrop() {
@@ -220,7 +245,7 @@ export class Arena {
     );
     outerGround.rotation.x = -Math.PI / 2;
     outerGround.position.y = -0.06;
-    this.scene.add(outerGround);
+    this.worldGroup.add(outerGround);
   }
 
   setSkyTheme(topHex, horizonHex) {
@@ -236,24 +261,24 @@ export class Arena {
     const wt = this.arenaData.bounds.wallThickness;
 
     const floorMat = new THREE.MeshStandardMaterial({
-      map: createFloorTexture(this.palette),
-      roughness: 0.88,
-      metalness: 0.0,
+      map: createFloorTexture(this.palette, this.theme),
+      roughness: 0.84,
+      metalness: 0.02,
     });
     const floor = new THREE.Mesh(new THREE.BoxGeometry(w, 0.4, d), floorMat);
     floor.position.set(0, -0.2, 0);
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.worldGroup.add(floor);
     this.obstacleMeshes.push(floor);
 
     const wallMat = new THREE.MeshStandardMaterial({
-      color: this.palette.boundaryWall,
+      color: (this.theme && this.theme.boundaryWall) || this.palette.boundaryWall,
       roughness: 0.84,
-      metalness: 0.02,
+      metalness: 0.04,
     });
     const trimMat = new THREE.MeshStandardMaterial({
-      color: this.palette.boundaryTrim,
-      roughness: 0.65,
+      color: (this.theme && this.theme.boundaryTrim) || this.palette.boundaryTrim,
+      roughness: 0.55,
       metalness: 0.0,
     });
 
@@ -269,12 +294,12 @@ export class Arena {
       mesh.position.set(wl.x, wh * 0.5, wl.z);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.worldGroup.add(mesh);
       this.obstacleMeshes.push(mesh);
 
       const trim = new THREE.Mesh(new THREE.BoxGeometry(wl.sx + 0.06, 0.22, wl.sz + 0.06), trimMat);
       trim.position.set(wl.x, wh + 0.11, wl.z);
-      this.scene.add(trim);
+      this.worldGroup.add(trim);
 
       this.colliders.push({
         id: wl.id,
@@ -330,7 +355,7 @@ export class Arena {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.userData.coverId = obj.id;
-      this.scene.add(mesh);
+      this.worldGroup.add(mesh);
       this.obstacleMeshes.push(mesh);
 
       // Subtle cap trim on pillars for crisp silhouette readability
@@ -341,7 +366,7 @@ export class Arena {
         );
         cap.position.set(obj.x, obj.y + obj.sy * 0.5 + 0.08, obj.z);
         cap.castShadow = true;
-        this.scene.add(cap);
+        this.worldGroup.add(cap);
       }
 
       this.colliders.push({
@@ -408,7 +433,7 @@ export class Arena {
       rockTop.castShadow = true;
       group.add(rockTop);
 
-      this.scene.add(group);
+      this.worldGroup.add(group);
       this.rockPiles.push({
         id: p.id,
         x: p.x,
@@ -427,6 +452,213 @@ export class Arena {
         rocksMeshes: [rockA, rockB, rockTop],
       });
     }
+  }
+
+  _buildJumpPads() {
+    const pads = this.arenaData.jumpPads || [];
+    if (!pads.length) return;
+
+    const baseMat = new THREE.MeshStandardMaterial({ color: "#1E293B", roughness: 0.5, metalness: 0.35 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee, side: THREE.DoubleSide, transparent: true, opacity: 0.88 });
+
+    for (const jp of pads) {
+      const grp = new THREE.Group();
+      grp.position.set(jp.x, jp.y || 0, jp.z);
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.22, 0.16, 18), baseMat);
+      base.position.y = 0.08;
+      grp.add(base);
+
+      const padTop = new THREE.Mesh(new THREE.CylinderGeometry(0.84, 0.84, 0.08, 18), glowMat.clone());
+      padTop.position.y = 0.17;
+      grp.add(padTop);
+
+      const ring = new THREE.Mesh(new THREE.RingGeometry(0.95, 1.18, 24), glowMat.clone());
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.24;
+      grp.add(ring);
+
+      // Floating upward chevron cone so Jump Pads read clearly from across the whole map
+      const arrow = new THREE.Mesh(
+        new THREE.ConeGeometry(0.32, 0.48, 4),
+        new THREE.MeshBasicMaterial({ color: 0x67e8f9, transparent: true, opacity: 0.72 })
+      );
+      arrow.position.y = 1.15;
+      grp.add(arrow);
+
+      this.worldGroup.add(grp);
+      this.jumpPads.push({
+        ...jp,
+        group: grp,
+        ring,
+        padTop,
+        arrow,
+        pulse: 0,
+      });
+    }
+  }
+
+  _buildEnvironmentDecor() {
+    if (this.theme) {
+      // NEON JUMP-PAD ARENA: Floating cyber holo-rings + tall corner neon beacons!
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0x22d3ee,
+        transparent: true,
+        opacity: 0.45,
+        side: THREE.DoubleSide,
+      });
+      const outerHalo = new THREE.Mesh(new THREE.TorusGeometry(6.8, 0.11, 8, 40), haloMat);
+      outerHalo.rotation.x = Math.PI / 2;
+      outerHalo.position.set(0, 7.6, 0);
+      this.worldGroup.add(outerHalo);
+      this.decorAnimItems.push({ kind: "spinRing", mesh: outerHalo, speed: 0.65, baseY: 7.6 });
+
+      const innerHalo = new THREE.Mesh(
+        new THREE.TorusGeometry(4.2, 0.08, 8, 32),
+        new THREE.MeshBasicMaterial({ color: 0xa855f7, transparent: true, opacity: 0.6 })
+      );
+      innerHalo.rotation.x = Math.PI / 2.2;
+      innerHalo.position.set(0, 8.2, 0);
+      this.worldGroup.add(innerHalo);
+      this.decorAnimItems.push({ kind: "spinRing", mesh: innerHalo, speed: -1.1, baseY: 8.2 });
+
+      const pylonMat = new THREE.MeshStandardMaterial({ color: "#0F172A", roughness: 0.45, metalness: 0.4 });
+      const stripCyan = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+      const stripMagenta = new THREE.MeshBasicMaterial({ color: 0xe879f9 });
+      const corners = [
+        [-this.halfW - 1.1, -this.halfD - 1.1],
+        [this.halfW + 1.1, -this.halfD - 1.1],
+        [-this.halfW - 1.1, this.halfD + 1.1],
+        [this.halfW + 1.1, this.halfD + 1.1],
+      ];
+      corners.forEach(([cx, cz], idx) => {
+        const pylon = new THREE.Mesh(new THREE.BoxGeometry(1.1, 9.5, 1.1), pylonMat);
+        pylon.position.set(cx, 4.75, cz);
+        this.worldGroup.add(pylon);
+
+        const strip = new THREE.Mesh(
+          new THREE.BoxGeometry(1.18, 0.35, 1.18),
+          idx % 2 === 0 ? stripCyan : stripMagenta
+        );
+        strip.position.set(cx, 8.6, cz);
+        this.worldGroup.add(strip);
+
+        const beacon = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.45, 0),
+          idx % 2 === 0 ? stripCyan : stripMagenta
+        );
+        beacon.position.set(cx, 10.2, cz);
+        this.worldGroup.add(beacon);
+        this.decorAnimItems.push({ kind: "floatGem", mesh: beacon, speed: 2.2, baseY: 10.2, phase: idx * 1.5 });
+      });
+      return;
+    }
+
+    // CLASSIC COURTYARD ARENA: Corner flag towers, festive wall pennants & stylized trees around apron!
+    const towerMat = new THREE.MeshStandardMaterial({ color: "#E2E8F0", roughness: 0.8 });
+    const roofMat = new THREE.MeshStandardMaterial({ color: "#EA580C", roughness: 0.72 });
+    const poleMat = new THREE.MeshStandardMaterial({ color: "#475569", metalness: 0.3, roughness: 0.5 });
+
+    const cornerCoords = [
+      { x: -this.halfW - 1.2, z: -this.halfD - 1.2, col: this.palette.avatars[0].shirt },
+      { x: this.halfW + 1.2, z: -this.halfD - 1.2, col: this.palette.avatars[1].shirt },
+      { x: -this.halfW - 1.2, z: this.halfD + 1.2, col: this.palette.avatars[2].shirt },
+      { x: this.halfW + 1.2, z: this.halfD + 1.2, col: this.palette.avatars[3].shirt },
+    ];
+    cornerCoords.forEach((cc, i) => {
+      const base = new THREE.Mesh(new THREE.BoxGeometry(2.1, 4.8, 2.1), towerMat);
+      base.position.set(cc.x, 2.4, cc.z);
+      base.castShadow = true;
+      base.receiveShadow = true;
+      this.worldGroup.add(base);
+
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(1.75, 1.6, 4), roofMat);
+      roof.position.set(cc.x, 5.6, cc.z);
+      roof.rotation.y = Math.PI * 0.25;
+      roof.castShadow = true;
+      this.worldGroup.add(roof);
+
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.06, 2.4, 8), poleMat);
+      pole.position.set(cc.x, 7.1, cc.z);
+      this.worldGroup.add(pole);
+
+      const flag = new THREE.Mesh(
+        new THREE.BoxGeometry(1.15, 0.62, 0.06),
+        new THREE.MeshStandardMaterial({ color: cc.col, roughness: 0.6 })
+      );
+      flag.position.set(cc.x + 0.58, 7.85, cc.z);
+      this.worldGroup.add(flag);
+      this.decorAnimItems.push({ kind: "flagWave", mesh: flag, phase: i * 1.4 });
+    });
+
+    // Stylized low-poly trees scattered around the sunlit outer grass perimeter (shared geometries!)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: "#8B5A2B", roughness: 0.9 });
+    const leafMats = [
+      new THREE.MeshStandardMaterial({ color: "#22C55E", roughness: 0.82, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: "#16A34A", roughness: 0.84, flatShading: true }),
+      new THREE.MeshStandardMaterial({ color: "#4ADE80", roughness: 0.80, flatShading: true }),
+    ];
+    const trunkGeo = new THREE.CylinderGeometry(0.24, 0.34, 1.9, 6);
+    const crownAGeo = new THREE.DodecahedronGeometry(1.45, 0);
+    const crownBGeo = new THREE.DodecahedronGeometry(1.05, 0);
+    const treePositions = [
+      [-19, -15], [-21, -4], [-19, 9], [-16, 20],
+      [19, -14], [21, 2], [18, 15], [14, 21],
+      [-7, -21], [8, -20], [-6, 21], [6, 20],
+    ];
+    treePositions.forEach(([tx, tz], idx) => {
+      const tg = new THREE.Group();
+      tg.position.set(tx, 0, tz);
+      const scale = 0.85 + (idx % 3) * 0.22;
+      const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+      trunk.position.y = 0.95;
+      tg.add(trunk);
+
+      const crownA = new THREE.Mesh(crownAGeo, leafMats[idx % leafMats.length]);
+      crownA.position.y = 2.65;
+      tg.add(crownA);
+
+      const crownB = new THREE.Mesh(crownBGeo, leafMats[(idx + 1) % leafMats.length]);
+      crownB.position.set(0.55, 3.35, -0.35);
+      tg.add(crownB);
+
+      tg.scale.setScalar(scale);
+      this.worldGroup.add(tg);
+    });
+
+    // Colorful Tournament Pennant Banners along North & South walls (shared geo + 4 cached mats!)
+    const pennantGeo = new THREE.ConeGeometry(0.42, 0.78, 3);
+    const pennantMats = [0xff595e, 0xffca3a, 0x06d6a0, 0x1982c4].map(
+      (col) => new THREE.MeshBasicMaterial({ color: col })
+    );
+    for (const sideZ of [-(this.halfD + 0.05), this.halfD + 0.05]) {
+      for (let i = -5; i <= 5; i++) {
+        const pennant = new THREE.Mesh(pennantGeo, pennantMats[Math.abs(i) % pennantMats.length]);
+        pennant.rotation.x = Math.PI;
+        pennant.position.set(i * 2.2, 3.15, sideZ);
+        this.worldGroup.add(pennant);
+      }
+    }
+  }
+
+  tryTriggerJumpPad(character) {
+    if (!character || !character.alive || !this.jumpPads.length) return false;
+    if (character._jumpPadCooldown && character._jumpPadCooldown > 0) return false;
+    for (const jp of this.jumpPads) {
+      const dist = Math.hypot(character.position.x - jp.x, character.position.z - jp.z);
+      if (dist <= 1.25 && character.position.y <= (jp.y || 0) + 0.55) {
+        character.velocity.y = jp.launchVy || 13.5;
+        character.velocity.x += jp.boostX || 0;
+        character.velocity.z += jp.boostZ || 0;
+        character.onGround = false;
+        character.squashZ = 1.28;
+        character.squashVel = -2.2;
+        character._jumpPadCooldown = 0.75;
+        jp.pulse = 1.0;
+        return true;
+      }
+    }
+    return false;
   }
 
   _buildCoverAnchors() {
@@ -451,6 +683,7 @@ export class Arena {
   }
 
   update(dt, elapsed) {
+    if (!this.worldGroup.visible) return;
     for (const pile of this.rockPiles) {
       if (!pile.available) {
         pile.respawnTimer -= dt;
@@ -468,6 +701,30 @@ export class Arena {
         pile.rockTop.position.y = 0.34 + Math.sin(elapsed * 3.5 + pile.x) * 0.05;
         pile.rockTop.rotation.y += dt * 1.4;
         pile.ring.scale.setScalar(1.0 + Math.sin(elapsed * 3.0 + pile.z) * 0.06);
+      }
+    }
+
+    for (const jp of this.jumpPads) {
+      if (jp.pulse > 0) jp.pulse = Math.max(0, jp.pulse - dt * 3.0);
+      const hover = 0.24 + ((elapsed * 1.4 + jp.x) % 0.65);
+      jp.ring.position.y = hover;
+      jp.ring.scale.setScalar(0.95 + jp.pulse * 0.35 + (hover - 0.24) * 0.3);
+      jp.ring.material.opacity = Math.max(0.15, 0.9 - (hover - 0.24) * 1.1);
+      if (jp.arrow) {
+        jp.arrow.position.y = 1.15 + Math.sin(elapsed * 4.5 + jp.z) * 0.22;
+        jp.arrow.rotation.y += dt * 2.2;
+      }
+    }
+
+    for (const item of this.decorAnimItems) {
+      if (item.kind === "spinRing") {
+        item.mesh.rotation.z += dt * item.speed;
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 1.6) * 0.25;
+      } else if (item.kind === "floatGem") {
+        item.mesh.rotation.y += dt * item.speed;
+        item.mesh.position.y = item.baseY + Math.sin(elapsed * 2.8 + item.phase) * 0.3;
+      } else if (item.kind === "flagWave") {
+        item.mesh.rotation.y = Math.sin(elapsed * 3.6 + item.phase) * 0.22;
       }
     }
   }

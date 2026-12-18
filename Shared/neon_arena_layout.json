@@ -1,0 +1,64 @@
+{
+  "arenaName": "L_JumpPadNeon",
+  "displayName": "Đấu Trường Bệ Phóng (Jump-Pad FFA)",
+  "description": "High-energy 30m x 30m stylized cyber arena with 4 glowing spring Jump Pads, elevated mid bridges, crisp cover blocks, and fast rock refills.",
+  "theme": {
+    "floorBase": "#1E293B",
+    "floorAccent": "#0F172A",
+    "gridColor": "rgba(56, 189, 248, 0.22)",
+    "lineColor": "#38BDF8",
+    "outerGround": "#0F172A",
+    "boundaryWall": "#1E1B4B",
+    "boundaryTrim": "#22D3EE"
+  },
+  "bounds": {
+    "width": 30.0,
+    "depth": 30.0,
+    "wallHeight": 3.6,
+    "wallThickness": 0.9
+  },
+  "spawns": [
+    { "id": "Spawn_NW", "x": -11.5, "y": 0.0, "z": -11.5, "yawDeg": 45 },
+    { "id": "Spawn_NE", "x": 11.5,  "y": 0.0, "z": -11.5, "yawDeg": 135 },
+    { "id": "Spawn_SW", "x": -11.5, "y": 0.0, "z": 11.5,  "yawDeg": -45 },
+    { "id": "Spawn_SE", "x": 11.5,  "y": 0.0, "z": 11.5,  "yawDeg": -135 }
+  ],
+  "jumpPads": [
+    { "id": "Pad_NW", "x": -7.8, "y": 0.0, "z": -7.8, "launchVy": 13.8, "boostX": 3.2, "boostZ": 3.2 },
+    { "id": "Pad_NE", "x": 7.8,  "y": 0.0, "z": -7.8, "launchVy": 13.8, "boostX": -3.2, "boostZ": 3.2 },
+    { "id": "Pad_SW", "x": -7.8, "y": 0.0, "z": 7.8,  "launchVy": 13.8, "boostX": 3.2, "boostZ": -3.2 },
+    { "id": "Pad_SE", "x": 7.8,  "y": 0.0, "z": 7.8,  "launchVy": 13.8, "boostX": -3.2, "boostZ": -3.2 }
+  ],
+  "coverObjects": [
+    { "id": "Center_Stage", "kind": "platform", "coverType": "step", "material": "centerPlatform", "x": 0.0, "y": 0.35, "z": 0.0, "sx": 4.8, "sy": 0.70, "sz": 4.8 },
+    { "id": "Step_N", "kind": "platform", "coverType": "step", "material": "centerPlatform", "x": 0.0, "y": 0.18, "z": -3.2, "sx": 2.4, "sy": 0.36, "sz": 1.6 },
+    { "id": "Step_S", "kind": "platform", "coverType": "step", "material": "centerPlatform", "x": 0.0, "y": 0.18, "z": 3.2,  "sx": 2.4, "sy": 0.36, "sz": 1.6 },
+    { "id": "Step_W", "kind": "platform", "coverType": "step", "material": "centerPlatform", "x": -3.2, "y": 0.18, "z": 0.0, "sx": 1.6, "sy": 0.36, "sz": 2.4 },
+    { "id": "Step_E", "kind": "platform", "coverType": "step", "material": "centerPlatform", "x": 3.2,  "y": 0.18, "z": 0.0, "sx": 1.6, "sy": 0.36, "sz": 2.4 },
+
+    { "id": "Tower_N", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": 0.0, "y": 1.35, "z": -9.8, "sx": 3.0, "sy": 2.7, "sz": 1.2 },
+    { "id": "Tower_S", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": 0.0, "y": 1.35, "z": 9.8,  "sx": 3.0, "sy": 2.7, "sz": 1.2 },
+    { "id": "Tower_W", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": -9.8, "y": 1.35, "z": 0.0, "sx": 1.2, "sy": 2.7, "sz": 3.0 },
+    { "id": "Tower_E", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": 9.8,  "y": 1.35, "z": 0.0, "sx": 1.2, "sy": 2.7, "sz": 3.0 },
+
+    { "id": "Low_NW", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": -4.8, "y": 0.56, "z": -4.8, "sx": 2.4, "sy": 1.12, "sz": 0.65 },
+    { "id": "Low_NE", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 4.8,  "y": 0.56, "z": -4.8, "sx": 2.4, "sy": 1.12, "sz": 0.65 },
+    { "id": "Low_SW", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": -4.8, "y": 0.56, "z": 4.8,  "sx": 2.4, "sy": 1.12, "sz": 0.65 },
+    { "id": "Low_SE", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 4.8,  "y": 0.56, "z": 4.8,  "sx": 2.4, "sy": 1.12, "sz": 0.65 },
+
+    { "id": "Crate_NW", "kind": "crate", "coverType": "high", "material": "crateWood", "x": -11.5, "y": 1.05, "z": -5.5, "sx": 1.7, "sy": 2.1, "sz": 1.7 },
+    { "id": "Crate_NE", "kind": "crate", "coverType": "high", "material": "crateWood", "x": 11.5,  "y": 1.05, "z": -5.5, "sx": 1.7, "sy": 2.1, "sz": 1.7 },
+    { "id": "Crate_SW", "kind": "crate", "coverType": "high", "material": "crateWood", "x": -11.5, "y": 1.05, "z": 5.5,  "sx": 1.7, "sy": 2.1, "sz": 1.7 },
+    { "id": "Crate_SE", "kind": "crate", "coverType": "high", "material": "crateWood", "x": 11.5,  "y": 1.05, "z": 5.5,  "sx": 1.7, "sy": 2.1, "sz": 1.7 }
+  ],
+  "rockPiles": [
+    { "id": "Neon_Rock_NW", "x": -10.5, "y": 0.0, "z": -10.0, "rocksGranted": 3, "isCenter": false },
+    { "id": "Neon_Rock_NE", "x": 10.5,  "y": 0.0, "z": -10.0, "rocksGranted": 3, "isCenter": false },
+    { "id": "Neon_Rock_SW", "x": -10.5, "y": 0.0, "z": 10.0,  "rocksGranted": 3, "isCenter": false },
+    { "id": "Neon_Rock_SE", "x": 10.5,  "y": 0.0, "z": 10.0,  "rocksGranted": 3, "isCenter": false },
+    { "id": "Neon_Rock_N",  "x": 0.0,   "y": 0.0, "z": -6.8,  "rocksGranted": 3, "isCenter": false },
+    { "id": "Neon_Rock_S",  "x": 0.0,   "y": 0.0, "z": 6.8,   "rocksGranted": 3, "isCenter": false },
+    { "id": "Neon_Rock_C1", "x": -1.2,  "y": 0.70, "z": 0.0,  "rocksGranted": 4, "isCenter": true },
+    { "id": "Neon_Rock_C2", "x": 1.2,   "y": 0.70, "z": 0.0,  "rocksGranted": 4, "isCenter": true }
+  ]
+}

@@ -1,0 +1,55 @@
+{
+  "arenaName": "L_HandballCourt",
+  "displayName": "Sân Bóng Ném (Arcade 3v3)",
+  "description": "Fast, accessible 3v3 Arcade Handball court — free movement without step/hold penalties, sprint dash, wide 4.2m goals, smart goal aim-assist, and Super Jump Shots.",
+  "coordinateConvention": {
+    "units": "meters",
+    "threejs": "X=right, Y=up, Z=forward (+Z Blue Goal, -Z Red Goal)"
+  },
+  "bounds": {
+    "width": 18.0,
+    "depth": 34.0,
+    "wallHeight": 1.35,
+    "wallThickness": 0.45
+  },
+  "court": {
+    "playWidth": 16.4,
+    "playDepth": 31.0,
+    "goalWidth": 4.2,
+    "goalHeight": 2.45,
+    "goalDepth": 1.35,
+    "creaseRadius": 2.2,
+    "visualArcRadius": 5.0,
+    "nineMeterRadius": 7.8,
+    "penaltyDist": 6.4,
+    "redGoalZ": -15.5,
+    "blueGoalZ": 15.5
+  },
+  "rules": {
+    "targetGoals": 5,
+    "matchDurationSec": 180,
+    "dashCooldownSec": 2.0,
+    "dashDurationSec": 0.42,
+    "dashSpeedBoost": 1.65,
+    "stealCooldownSec": 0.45,
+    "stealReachM": 2.8,
+    "ballRadiusM": 0.19,
+    "minThrowSpeedMps": 18.5,
+    "maxThrowSpeedMps": 30.0,
+    "jumpShotBoost": 1.22,
+    "throwGravityMps2": 10.2,
+    "passSpeedMps": 22.0
+  },
+  "spawns": {
+    "blue": [
+      { "role": "player", "x": 0.0, "y": 0.0, "z": 2.4, "yawDeg": 180 },
+      { "role": "wing", "x": 4.4, "y": 0.0, "z": 4.5, "yawDeg": 180 },
+      { "role": "gk", "x": 0.0, "y": 0.0, "z": 14.3, "yawDeg": 180 }
+    ],
+    "red": [
+      { "role": "back", "x": -3.2, "y": 0.0, "z": -5.4, "yawDeg": 0 },
+      { "role": "wing", "x": 3.8, "y": 0.0, "z": -4.6, "yawDeg": 0 },
+      { "role": "gk", "x": 0.0, "y": 0.0, "z": -14.3, "yawDeg": 0 }
+    ]
+  }
+}
