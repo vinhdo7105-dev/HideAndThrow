@@ -27,13 +27,25 @@ export class AIBotController {
     if (DIFFICULTY_PRESETS[diff]) this.difficulty = diff;
   }
 
-  update(dt, allCharacters, soundFx) {
+  update(dt, allCharacters, soundFx, onSkillAction = null) {
     if (!this.char.alive) return new THREE.Vector3();
 
     const cfg = DIFFICULTY_PRESETS[this.difficulty] || DIFFICULTY_PRESETS.normal;
     this.stateTimer -= dt;
 
     const enemy = this._findBestEnemy(allCharacters);
+
+    // Hero AI Skill Usage
+    if (onSkillAction && this.char.skillCooldown <= 0) {
+      if (this.char.heroId === "aegis" && this.char.shieldTimer <= 0 && this.char.health <= 2 && enemy) {
+        const dist = this.char.position.distanceTo(enemy.position);
+        if (dist < 16) onSkillAction(this.char, "shield");
+      } else if (this.char.heroId === "blink" && this.char.markPos && this.char.markTimer > 0) {
+        if (this.char.health <= 1 || (this.char.rocks <= 0 && enemy && this.char.position.distanceTo(enemy.position) < 9)) {
+          onSkillAction(this.char, "teleport");
+        }
+      }
+    }
 
     // Priority 1: Restock rocks when empty
     if (this.char.rocks <= 0) {
@@ -105,6 +117,9 @@ export class AIBotController {
       // Brief crouch-hide behind cover so bots genuinely play hide-and-throw!
       this.char.isCharging = false;
       this.char.peekInput = 0;
+      if (onSkillAction && this.char.heroId === "blink" && !this.char.markPos && this.char.skillCooldown <= 0) {
+        onSkillAction(this.char, "mark_place");
+      }
       if (this.stateTimer <= 0) {
         this._enterPeekThrow(cfg);
       }
@@ -129,18 +144,45 @@ export class AIBotController {
           return new THREE.Vector3();
         }
       } else {
+        if (
+          onSkillAction &&
+          this.char.heroId === "hawkeye" &&
+          !this.char.scopeActive &&
+          this.char.skillCooldown <= 0 &&
+          distToEnemy >= 10
+        ) {
+          onSkillAction(this.char, "scope_enter");
+        }
+        if (
+          onSkillAction &&
+          this.char.empowerCooldown <= 0 &&
+          this.char.empowerTimer <= 0 &&
+          distToEnemy < 18 &&
+          this.desiredCharge >= 0.45 &&
+          Math.random() < 0.06
+        ) {
+          onSkillAction(this.char, "empower");
+        }
         this.char.isCharging = true;
         this.char.chargeAlpha = Math.min(1, this.char.chargeAlpha + dt / this.constants.rock.maxChargeTimeSec);
 
         if (this.char.chargeAlpha >= this.desiredCharge && this.char.throwCooldown <= 0) {
-          const throwDir = this._computeBallisticAim(enemy, this.char.chargeAlpha, cfg);
+          const isScoped = !!(this.char.scopeActive && this.char.heroId === "hawkeye");
+          const isEmpowered = this.char.empowerTimer > 0;
+          const throwDir = this._computeBallisticAim(enemy, this.char.chargeAlpha, cfg, isScoped, isEmpowered);
           if (throwDir) {
             const muzzle = this.char.getThrowMuzzleWorldPosition();
             this.char.rocks -= 1;
             this.char.isCharging = false;
             this.char.triggerThrowImpulse();
-            this.rockSystem.spawnRock(this.char, muzzle, throwDir, this.char.chargeAlpha);
+            this.rockSystem.spawnRock(this.char, muzzle, throwDir, this.char.chargeAlpha, isScoped, isEmpowered);
             this.char.chargeAlpha = 0;
+            if (isEmpowered && onSkillAction) {
+              onSkillAction(this.char, "empower_consumed");
+            }
+            if (isScoped && onSkillAction) {
+              onSkillAction(this.char, "scope_exit_fired");
+            }
             if (soundFx && distToEnemy < 16) soundFx.playThrow(this.desiredCharge * 0.7);
           }
           // Immediately duck/reposition after throwing!
@@ -255,10 +297,10 @@ export class AIBotController {
     return dir;
   }
 
-  _computeBallisticAim(enemy, chargeAlpha, cfg) {
+  _computeBallisticAim(enemy, chargeAlpha, cfg, scoped = false, empowered = false) {
     const start = this.char.getThrowMuzzleWorldPosition();
-    const speed = this.rockSystem.getThrowSpeed(chargeAlpha);
-    const gravity = this.constants.rock.throwGravityMps2;
+    const speed = this.rockSystem.getThrowSpeed(chargeAlpha, scoped, empowered);
+    const gravity = this.constants.rock.throwGravityMps2 * (scoped ? 0.55 : 1.0);
 
     const targetPos = new THREE.Vector3(
       enemy.position.x,

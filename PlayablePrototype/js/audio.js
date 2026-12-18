@@ -4,6 +4,15 @@ export class SoundFX {
   constructor() {
     this.ctx = null;
     this.muted = false;
+    this.volume = 0.8;
+  }
+
+  setVolume(val) {
+    this.volume = Math.max(0, Math.min(1, Number(val) || 0));
+  }
+
+  setMuted(muted) {
+    this.muted = !!muted;
   }
 
   unlock() {
@@ -19,7 +28,8 @@ export class SoundFX {
   }
 
   _tone(type, startFreq, endFreq, duration, gainVal, delay = 0) {
-    if (this.muted || !this.ctx) return;
+    if (this.muted || this.volume <= 0.001 || !this.ctx) return;
+    const scaledGain = gainVal * this.volume;
     const now = this.ctx.currentTime + delay;
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
@@ -28,7 +38,7 @@ export class SoundFX {
     osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
 
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(gainVal, now + 0.01);
+    gain.gain.linearRampToValueAtTime(scaledGain, now + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
     osc.connect(gain);
@@ -38,7 +48,8 @@ export class SoundFX {
   }
 
   _noise(duration, gainVal, filterFreq = 1200) {
-    if (this.muted || !this.ctx) return;
+    if (this.muted || this.volume <= 0.001 || !this.ctx) return;
+    const scaledGain = gainVal * this.volume;
     const sampleRate = this.ctx.sampleRate;
     const length = Math.floor(sampleRate * duration);
     const buffer = this.ctx.createBuffer(1, length, sampleRate);
@@ -55,7 +66,7 @@ export class SoundFX {
     filter.frequency.value = filterFreq;
 
     const gain = this.ctx.createGain();
-    gain.gain.value = gainVal;
+    gain.gain.value = scaledGain;
 
     src.connect(filter);
     filter.connect(gain);
@@ -105,5 +116,69 @@ export class SoundFX {
 
   playHurt() {
     this._tone("sawtooth", 170, 75, 0.18, 0.18);
+  }
+
+  playUiClick() {
+    this.unlock();
+    this._tone("sine", 540, 720, 0.05, 0.08);
+  }
+
+  playUnlock() {
+    this.unlock();
+    this._tone("triangle", 523, 659, 0.10, 0.14, 0.0);
+    this._tone("triangle", 659, 784, 0.10, 0.14, 0.08);
+    this._tone("sine", 784, 1046, 0.22, 0.16, 0.16);
+  }
+
+  playChatPing() {
+    this.unlock();
+    this._tone("sine", 740, 920, 0.08, 0.08);
+  }
+
+  playShieldActivate() {
+    this.unlock();
+    this._tone("sine", 320, 640, 0.18, 0.16);
+    this._tone("triangle", 640, 920, 0.16, 0.10, 0.08);
+  }
+
+  playShieldBlock() {
+    this.unlock();
+    this._tone("triangle", 980, 420, 0.14, 0.18);
+    this._noise(0.08, 0.10, 2200);
+  }
+
+  playMarkPlace() {
+    this.unlock();
+    this._tone("sine", 587, 880, 0.12, 0.13);
+    this._tone("sine", 880, 1175, 0.14, 0.10, 0.06);
+  }
+
+  playTeleport() {
+    this.unlock();
+    this._noise(0.16, 0.16, 1600);
+    this._tone("sine", 300, 1180, 0.16, 0.16);
+    this._tone("triangle", 1180, 520, 0.12, 0.12, 0.08);
+  }
+
+  playScopeToggle(entering) {
+    this.unlock();
+    if (entering) {
+      this._tone("sine", 620, 960, 0.07, 0.11);
+    } else {
+      this._tone("sine", 780, 440, 0.06, 0.09);
+    }
+  }
+
+  playEmpowerActivate() {
+    this.unlock();
+    this._tone("sawtooth", 220, 660, 0.18, 0.11);
+    this._tone("triangle", 440, 880, 0.16, 0.12, 0.04);
+    this._noise(0.10, 0.08, 1900);
+  }
+
+  playEmpowerImpact() {
+    this.unlock();
+    this._tone("sine", 150, 42, 0.22, 0.22);
+    this._noise(0.18, 0.16, 750);
   }
 }

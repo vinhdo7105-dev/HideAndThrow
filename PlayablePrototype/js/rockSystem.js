@@ -7,6 +7,7 @@ export class RockSystem {
     this.arena = arena;
     this.projectiles = [];
     this.particles = [];
+    this.shockwaves = [];
 
     // Pre-allocated 3D Trajectory Arc Preview (26 dots + landing ring)
     this.arcGroup = new THREE.Group();
@@ -40,22 +41,25 @@ export class RockSystem {
     this.arcGroup.add(this.landingRing);
   }
 
-  getThrowSpeed(chargeAlpha) {
-    return THREE.MathUtils.lerp(
+  getThrowSpeed(chargeAlpha, scoped = false, empowered = false) {
+    const base = THREE.MathUtils.lerp(
       this.constants.rock.minThrowSpeedMps,
       this.constants.rock.maxThrowSpeedMps,
       THREE.MathUtils.clamp(chargeAlpha, 0, 1)
     );
+    let speed = scoped ? base * 1.38 : base;
+    if (empowered) speed *= 1.22;
+    return speed;
   }
 
   hideTrajectory() {
     this.arcGroup.visible = false;
   }
 
-  updateTrajectoryPreview(origin, direction, chargeAlpha, characters, owner) {
+  updateTrajectoryPreview(origin, direction, chargeAlpha, characters, owner, scoped = false, empowered = false) {
     this.arcGroup.visible = true;
-    const speed = this.getThrowSpeed(chargeAlpha);
-    const gravity = this.constants.rock.throwGravityMps2;
+    const speed = this.getThrowSpeed(chargeAlpha, scoped, empowered);
+    const gravity = this.constants.rock.throwGravityMps2 * (scoped ? 0.55 : 1.0);
     const dtStep = 0.055;
 
     let pos = origin.clone();
@@ -110,6 +114,8 @@ export class RockSystem {
     const fullPower = chargeAlpha >= this.constants.rock.fullChargeThreshold;
     const arcHex = hitEnemy
       ? this.constants.palette.arcTargetHit
+      : empowered
+      ? "#FF595E"
       : fullPower
       ? this.constants.palette.arcFullCharge
       : this.constants.palette.arcNormal;
@@ -131,16 +137,18 @@ export class RockSystem {
     return { hitEnemy, fullPower };
   }
 
-  spawnRock(owner, origin, direction, chargeAlpha) {
-    const speed = this.getThrowSpeed(chargeAlpha);
+  spawnRock(owner, origin, direction, chargeAlpha, scoped = false, empowered = false) {
+    const speed = this.getThrowSpeed(chargeAlpha, scoped, empowered);
     const fullCharge = chargeAlpha >= this.constants.rock.fullChargeThreshold;
+    const rockGravity = this.constants.rock.throwGravityMps2 * (scoped ? 0.55 : 1.0);
 
-    const geo = new THREE.DodecahedronGeometry(this.constants.rock.rockRadiusM * (fullCharge ? 1.24 : 1.0), 0);
+    const radiusMult = empowered ? 1.32 : fullCharge ? 1.24 : 1.0;
+    const geo = new THREE.DodecahedronGeometry(this.constants.rock.rockRadiusM * radiusMult, 0);
     const mat = new THREE.MeshStandardMaterial({
-      color: this.constants.palette.rockColor,
-      emissive: fullCharge ? this.constants.palette.arcFullCharge : owner.preset.shirt,
-      emissiveIntensity: fullCharge ? 0.55 : 0.16,
-      roughness: 0.72,
+      color: empowered ? 0xffd166 : scoped ? 0xfef08a : this.constants.palette.rockColor,
+      emissive: empowered ? "#FF595E" : scoped ? "#38BDF8" : fullCharge ? this.constants.palette.arcFullCharge : owner.preset.shirt,
+      emissiveIntensity: empowered ? 0.95 : scoped ? 0.72 : fullCharge ? 0.55 : 0.16,
+      roughness: empowered ? 0.45 : 0.72,
       flatShading: true,
     });
     const mesh = new THREE.Mesh(geo, mat);
@@ -149,7 +157,7 @@ export class RockSystem {
     this.scene.add(mesh);
 
     // Crisp ribbon trail
-    const trailMax = 14;
+    const trailMax = empowered ? 20 : scoped ? 18 : 14;
     const trailPositions = new Float32Array(trailMax * 3);
     for (let i = 0; i < trailMax; i++) {
       trailPositions[i * 3] = origin.x;
@@ -159,9 +167,9 @@ export class RockSystem {
     const trailGeo = new THREE.BufferGeometry();
     trailGeo.setAttribute("position", new THREE.BufferAttribute(trailPositions, 3));
     const trailMat = new THREE.LineBasicMaterial({
-      color: fullCharge ? this.constants.palette.arcFullCharge : 0xffffff,
+      color: empowered ? "#FF595E" : scoped ? "#38BDF8" : fullCharge ? this.constants.palette.arcFullCharge : 0xffffff,
       transparent: true,
-      opacity: fullCharge ? 0.92 : 0.62,
+      opacity: empowered ? 0.96 : scoped || fullCharge ? 0.92 : 0.62,
     });
     const trailLine = new THREE.Line(trailGeo, trailMat);
     this.scene.add(trailLine);
@@ -173,12 +181,93 @@ export class RockSystem {
       trailHistory: Array.from({ length: trailMax }, () => origin.clone()),
       position: origin.clone(),
       velocity: direction.clone().normalize().multiplyScalar(speed),
+      gravity: rockGravity,
+      scoped: !!scoped,
+      empowered: !!empowered,
+      splashTriggered: false,
       chargeAlpha,
       fullCharge,
       bounces: 0,
       age: 0,
       spin: new THREE.Vector3(10 + Math.random() * 6, 8 + Math.random() * 5, 6),
     });
+  }
+
+  spawnShockwave(position, radius = 2.3, colorHex = "#FF595E") {
+    const ringGeo = new THREE.RingGeometry(0.15, 0.32, 28);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: colorHex,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+    ringMesh.position.set(position.x, Math.max(0.08, position.y), position.z);
+    ringMesh.rotation.x = -Math.PI / 2;
+    this.scene.add(ringMesh);
+
+    const domeGeo = new THREE.SphereGeometry(0.25, 14, 12);
+    const domeMat = new THREE.MeshBasicMaterial({
+      color: "#FF9F1C",
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+    });
+    const domeMesh = new THREE.Mesh(domeGeo, domeMat);
+    domeMesh.position.copy(position);
+    this.scene.add(domeMesh);
+
+    this.shockwaves.push({
+      ringMesh,
+      domeMesh,
+      life: 0.32,
+      maxLife: 0.32,
+      targetRadius: radius,
+    });
+  }
+
+  _triggerEmpowerSplash(impactPoint, owner, directVictim, characters, callbacks) {
+    const radius = 2.3;
+    this.spawnShockwave(impactPoint, radius, "#FF595E");
+    this.spawnBurst(impactPoint, "#FF9F1C", 16, 6.2);
+    if (callbacks.onEmpowerImpact) {
+      callbacks.onEmpowerImpact(impactPoint);
+    }
+
+    for (const c of characters) {
+      if (!c.alive || c === owner || c === directVictim) continue;
+      const center = new THREE.Vector3(c.position.x, c.position.y + c.getCurrentHeight() * 0.5, c.position.z);
+      const dist = center.distanceTo(impactPoint);
+      if (dist > radius) continue;
+
+      const knockDir = new THREE.Vector3(c.position.x - impactPoint.x, 0, c.position.z - impactPoint.z);
+      if (knockDir.lengthSq() > 1e-5) knockDir.normalize();
+      else knockDir.set(0, 0, 1);
+
+      const res = c.applyDamage(1, owner, knockDir, false, 1.15);
+      if (res.blockedByShield) {
+        this.spawnBurst(center, "#38BDF8", 12, 4.8);
+        if (callbacks.onShieldBlock) {
+          callbacks.onShieldBlock({ attacker: owner, victim: c, point: center });
+        }
+      } else if (res.hit) {
+        this.spawnBurst(center, "#FF9F1C", 10, 4.4);
+        if (callbacks.onCharacterHit) {
+          callbacks.onCharacterHit({
+            attacker: owner,
+            victim: c,
+            damage: 1,
+            isHeadshot: false,
+            isFullCharge: false,
+            isEmpowered: true,
+            isSplash: true,
+            eliminated: res.eliminated,
+            point: impactPoint,
+          });
+        }
+      }
+    }
   }
 
   spawnBurst(position, colorHex, count = 10, speed = 4.2) {
@@ -214,7 +303,7 @@ export class RockSystem {
       }
 
       const prevPos = p.position.clone();
-      p.velocity.y -= gravity * dt;
+      p.velocity.y -= (p.gravity || gravity) * dt;
       p.position.addScaledVector(p.velocity, dt);
 
       const segDelta = new THREE.Vector3().subVectors(p.position, prevPos);
@@ -230,21 +319,36 @@ export class RockSystem {
         const isDirect = p.bounces === 0;
         const isHeadshot = charHit.isHeadshot;
         const isFull = isDirect && p.fullCharge;
+        const isEmpowered = isDirect && p.empowered;
 
         let dmg = this.constants.rock.baseDamage;
         if (isDirect) {
           if (isFull) dmg += this.constants.rock.fullChargeBonusDamage;
           if (isHeadshot) dmg += this.constants.rock.headshotBonusDamage;
+          if (isEmpowered) dmg += 1;
+          dmg = Math.min(3, dmg);
         }
 
         const knockDir = new THREE.Vector3(p.velocity.x, 0, p.velocity.z).normalize();
-        const res = victim.applyDamage(dmg, p.owner, knockDir, isHeadshot);
+        const res = victim.applyDamage(dmg, p.owner, knockDir, isHeadshot, isEmpowered ? 1.65 : 1.0);
+        if (res.blockedByShield) {
+          this.spawnBurst(charHit.point, "#38BDF8", 14, 5.2);
+          if (callbacks.onShieldBlock) {
+            callbacks.onShieldBlock({ attacker: p.owner, victim, point: charHit.point });
+          }
+          if (isEmpowered && !p.splashTriggered) {
+            p.splashTriggered = true;
+            this._triggerEmpowerSplash(charHit.point, p.owner, victim, characters, callbacks);
+          }
+          this._removeProjectile(i);
+          continue;
+        }
         if (res.hit) {
           this.spawnBurst(
             charHit.point,
-            isHeadshot ? "#FFCA3A" : "#FF595E",
-            isHeadshot ? 16 : 10,
-            isHeadshot ? 6.0 : 4.2
+            isHeadshot ? "#FFCA3A" : isEmpowered ? "#FF9F1C" : "#FF595E",
+            isHeadshot || isEmpowered ? 16 : 10,
+            isHeadshot || isEmpowered ? 6.0 : 4.2
           );
           if (callbacks.onCharacterHit) {
             callbacks.onCharacterHit({
@@ -253,10 +357,16 @@ export class RockSystem {
               damage: dmg,
               isHeadshot,
               isFullCharge: isFull,
+              isEmpowered,
+              isSplash: false,
               eliminated: res.eliminated,
               point: charHit.point,
             });
           }
+        }
+        if (isEmpowered && !p.splashTriggered) {
+          p.splashTriggered = true;
+          this._triggerEmpowerSplash(charHit.point, p.owner, victim, characters, callbacks);
         }
         this._removeProjectile(i);
         continue;
@@ -265,6 +375,10 @@ export class RockSystem {
       if (obsHit) {
         p.bounces += 1;
         this.spawnBurst(obsHit.point, "#F2DFC4", 7, 3.2);
+        if (p.empowered && !p.splashTriggered) {
+          p.splashTriggered = true;
+          this._triggerEmpowerSplash(obsHit.point, p.owner, null, characters, callbacks);
+        }
         if (callbacks.onBounce) callbacks.onBounce(obsHit.point);
 
         if (p.bounces > this.constants.rock.maxBounces) {
@@ -276,6 +390,7 @@ export class RockSystem {
         p.position.copy(obsHit.point).addScaledVector(obsHit.normal, this.constants.rock.rockRadiusM + 0.02);
         p.velocity.reflect(obsHit.normal).multiplyScalar(this.constants.rock.bounceRestitution);
         p.fullCharge = false;
+        p.empowered = false;
       }
 
       // Sync visual rock & spin
@@ -311,11 +426,42 @@ export class RockSystem {
       pt.mesh.scale.setScalar(Math.max(0.05, frac));
       pt.mesh.material.opacity = frac;
     }
+
+    // Update shockwave rings
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        this._removeShockwave(i);
+        continue;
+      }
+      const prog = 1 - sw.life / sw.maxLife;
+      const ringScale = 1 + (sw.targetRadius / 0.32 - 1) * prog;
+      sw.ringMesh.scale.setScalar(ringScale);
+      sw.ringMesh.material.opacity = 0.92 * (1 - prog);
+      const domeScale = 1 + (sw.targetRadius / 0.25 - 1) * prog * 0.65;
+      sw.domeMesh.scale.setScalar(domeScale);
+      sw.domeMesh.material.opacity = 0.45 * (1 - prog);
+    }
+  }
+
+  _removeShockwave(index) {
+    const sw = this.shockwaves[index];
+    this.scene.remove(sw.ringMesh);
+    sw.ringMesh.geometry.dispose();
+    sw.ringMesh.material.dispose();
+    this.scene.remove(sw.domeMesh);
+    sw.domeMesh.geometry.dispose();
+    sw.domeMesh.material.dispose();
+    this.shockwaves.splice(index, 1);
   }
 
   clearAll() {
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       this._removeProjectile(i);
+    }
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      this._removeShockwave(i);
     }
     this.hideTrajectory();
   }

@@ -131,8 +131,12 @@ export class NetClient {
     this._send({ type: "state", ...state });
   }
 
-  sendThrow(origin, dir, charge) {
-    this._send({ type: "throw", origin, dir, charge });
+  sendThrow(origin, dir, charge, scoped = false, empowered = false) {
+    this._send({ type: "throw", origin, dir, charge, scoped: !!scoped, empowered: !!empowered });
+  }
+
+  sendSkill(payload) {
+    this._send({ type: "skill", ...payload });
   }
 
   sendPickup(pileId) {
@@ -145,6 +149,14 @@ export class NetClient {
 
   sendRestart() {
     this._send({ type: "restart" });
+  }
+
+  sendChat(text, isEmote = false) {
+    this._send({ type: "chat", text, isEmote: !!isEmote });
+  }
+
+  sendPing(ts) {
+    this._send({ type: "ping", ts });
   }
 
   disconnect() {

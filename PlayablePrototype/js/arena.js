@@ -191,6 +191,7 @@ export class Arena {
         }
       `,
     });
+    this.skyMat = skyMat;
     this.scene.add(new THREE.Mesh(skyGeo, skyMat));
 
     // Distant low-poly clouds & stadium horizon rim for bright outdoor arcade feel
@@ -220,6 +221,12 @@ export class Arena {
     outerGround.rotation.x = -Math.PI / 2;
     outerGround.position.y = -0.06;
     this.scene.add(outerGround);
+  }
+
+  setSkyTheme(topHex, horizonHex) {
+    if (!this.skyMat) return;
+    if (topHex) this.skyMat.uniforms.topColor.value.set(topHex);
+    if (horizonHex) this.skyMat.uniforms.horizonColor.value.set(horizonHex);
   }
 
   _buildFloorAndBounds() {

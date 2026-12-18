@@ -15,8 +15,43 @@
   <!-- Floating Combat Popups (Headshot / Power Throw / Damage) -->
   <div id="popup-layer"></div>
 
+  <!-- Meta Toast Notifications (Achievements / Level Up / Quest / Shop) -->
+  <div id="toast-layer"></div>
+
   <!-- Start / Avatar Lobby Overlay -->
   <div id="lobby-overlay" class="overlay visible">
+    <!-- Top Bar: Player Profile Chip + Game Shell Shortcuts -->
+    <div id="lobby-topbar">
+      <button id="profile-chip" class="profile-chip banner-sky" title="Mở Hồ Sơ & Lịch Sử Trận">
+        <span id="chip-avatar-dot" class="chip-avatar-dot"></span>
+        <div class="chip-info">
+          <div class="chip-row-top">
+            <span id="chip-nickname" class="chip-nickname">Player 1</span>
+            <span id="chip-title" class="chip-title">🪨 Tân Binh</span>
+            <span id="chip-auth-badge" class="chip-auth-badge">KHÁCH</span>
+          </div>
+          <div class="chip-row-bot">
+            <span id="chip-rank" class="chip-rank">🪨 Tân Binh · Lv.1</span>
+            <div class="xp-bar"><div id="chip-xp-fill" class="xp-bar-fill"></div></div>
+            <span id="chip-xp-text" class="chip-xp-text">0/100 XP</span>
+          </div>
+        </div>
+        <div class="chip-coins">🪙 <span id="chip-coins">150</span></div>
+      </button>
+
+      <div class="topbar-actions">
+        <button id="btn-open-profile" class="topbar-btn">👤 Hồ Sơ</button>
+        <button id="btn-open-quests" class="topbar-btn">
+          🎯 Nhiệm Vụ <span id="badge-daily-count" class="notif-badge hidden">0</span>
+        </button>
+        <button id="btn-open-shop" class="topbar-btn">🛍️ Cửa Hàng</button>
+        <button id="btn-open-settings" class="topbar-btn">⚙️ Cài Đặt</button>
+        <button id="btn-open-guide" class="topbar-btn">❓ Hướng Dẫn</button>
+        <button id="btn-open-auth" class="topbar-btn auth-cta">🔑 Đăng Nhập</button>
+        <button id="btn-fullscreen" class="topbar-btn" title="Toàn màn hình (F11)">⛶</button>
+      </div>
+    </div>
+
     <div class="lobby-card">
       <div class="badge-row">
         <span class="pill pill-accent">v1 PLAYABLE PROTOTYPE</span>
@@ -34,6 +69,10 @@
       </div>
 
       <div class="custom-grid">
+        <div id="hero-selector" class="custom-block">
+          <label>Chọn Nhân Vật &amp; Kỹ Năng (Phím F)</label>
+          <div id="hero-cards" class="hero-grid"></div>
+        </div>
         <div class="custom-block">
           <label>Màu nhân vật</label>
           <div id="color-swatches" class="swatch-row"></div>
@@ -87,6 +126,15 @@
         <div class="online-tools">
           <button id="btn-copy-invite" class="btn-secondary">COPY LINK MỜI BẠN</button>
         </div>
+        <div id="room-browser" class="room-browser">
+          <div class="rb-header">
+            <span>PHÒNG ĐANG MỞ</span>
+            <button id="btn-refresh-rooms" class="rb-refresh-btn" type="button">↻ Làm mới</button>
+          </div>
+          <div id="room-list" class="room-list">
+            <div class="rb-empty">Chưa có phòng nào đang hoạt động.</div>
+          </div>
+        </div>
         <div id="online-status" class="online-status hidden"></div>
       </div>
 
@@ -105,9 +153,97 @@
         <span><b>C / Ctrl</b> Cúi nấp</span>
         <span><b>Q / E</b> Nghiêng Peek</span>
         <span><b>V</b> Đổi vai</span>
+        <span><b>F</b> Kỹ năng</span>
         <span><b>Giữ LMB</b> Gồng &amp; Ném đá</span>
-        <span><b>RMB</b> Hủy ném</span>
+        <span><b>RMB</b> Hủy ném / Scope</span>
         <span><b>F1</b> Bảng tinh chỉnh</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Meta Shell Modal (Profile / Quests & Achievements / Shop / Settings / Guide) -->
+  <div id="meta-modal" class="overlay hidden">
+    <div class="meta-card">
+      <div class="meta-header">
+        <div class="meta-tabs">
+          <button class="meta-tab active" data-meta-tab="profile">👤 Hồ Sơ</button>
+          <button class="meta-tab" data-meta-tab="quests">🎯 Nhiệm Vụ &amp; Thành Tựu</button>
+          <button class="meta-tab" data-meta-tab="shop">🛍️ Cửa Hàng</button>
+          <button class="meta-tab" data-meta-tab="leaderboard">🏆 Xếp Hạng</button>
+          <button class="meta-tab" data-meta-tab="settings">⚙️ Cài Đặt</button>
+          <button class="meta-tab" data-meta-tab="guide">❓ Hướng Dẫn</button>
+        </div>
+        <button id="btn-close-meta" class="meta-close-btn" title="Đóng">✕</button>
+      </div>
+      <div id="meta-modal-body" class="meta-body"></div>
+    </div>
+  </div>
+
+  <!-- Auth Modal (Login / Register + Guest Migration) -->
+  <div id="auth-modal" class="overlay hidden">
+    <div class="auth-card">
+      <div class="auth-header">
+        <div>
+          <div class="pill pill-accent">TÀI KHOẢN ĐÁM MÂY</div>
+          <h2 id="auth-heading">ĐĂNG NHẬP HIDE &amp; THROW</h2>
+        </div>
+        <button id="btn-close-auth" class="meta-close-btn" title="Đóng">✕</button>
+      </div>
+
+      <div class="auth-tabs">
+        <button id="auth-tab-login" class="auth-tab active" type="button">Đăng Nhập</button>
+        <button id="auth-tab-register" class="auth-tab" type="button">Đăng Ký</button>
+      </div>
+
+      <form id="form-login" class="auth-form">
+        <div class="auth-field">
+          <label for="login-username">Tên đăng nhập</label>
+          <input id="login-username" class="text-input" type="text" maxlength="20" autocomplete="username" placeholder="VD: vinh_gamer" required />
+        </div>
+        <div class="auth-field">
+          <label for="login-password">Mật khẩu</label>
+          <div class="password-wrap">
+            <input id="login-password" class="text-input" type="password" maxlength="64" autocomplete="current-password" placeholder="Nhập mật khẩu..." required />
+            <button type="button" class="pwd-toggle-btn" data-toggle-pwd="login-password" title="Hiện/Ẩn mật khẩu">👁️</button>
+          </div>
+        </div>
+        <div id="auth-error-login" class="auth-error hidden"></div>
+        <button id="btn-submit-login" class="btn-primary full-btn" type="submit">ĐĂNG NHẬP</button>
+      </form>
+
+      <form id="form-register" class="auth-form hidden">
+        <div class="auth-field">
+          <label for="reg-username">Tên đăng nhập (3-20 ký tự: chữ, số, _)</label>
+          <input id="reg-username" class="text-input" type="text" maxlength="20" autocomplete="username" placeholder="VD: xa_thu_01" required />
+        </div>
+        <div class="auth-field">
+          <label for="reg-nickname">Tên hiển thị trong game (tối đa 16 ký tự)</label>
+          <input id="reg-nickname" class="text-input" type="text" maxlength="16" placeholder="Để trống nếu giống tên đăng nhập" />
+        </div>
+        <div class="auth-field">
+          <label for="reg-password">Mật khẩu (tối thiểu 6 ký tự)</label>
+          <div class="password-wrap">
+            <input id="reg-password" class="text-input" type="password" maxlength="64" autocomplete="new-password" placeholder="Ít nhất 6 ký tự..." required />
+            <button type="button" class="pwd-toggle-btn" data-toggle-pwd="reg-password" title="Hiện/Ẩn mật khẩu">👁️</button>
+          </div>
+        </div>
+        <div class="auth-field">
+          <label for="reg-password-confirm">Nhập lại mật khẩu</label>
+          <div class="password-wrap">
+            <input id="reg-password-confirm" class="text-input" type="password" maxlength="64" autocomplete="new-password" placeholder="Xác nhận lại mật khẩu..." required />
+            <button type="button" class="pwd-toggle-pwd" data-toggle-pwd="reg-password-confirm" title="Hiện/Ẩn mật khẩu">👁️</button>
+          </div>
+        </div>
+        <label class="auth-check">
+          <input id="reg-keep-guest" type="checkbox" checked />
+          <span>Giữ lại tiến độ Khách hiện tại (XP, Xu &amp; vật phẩm đã mua)</span>
+        </label>
+        <div id="auth-error-register" class="auth-error hidden"></div>
+        <button id="btn-submit-register" class="btn-primary full-btn" type="submit">TẠO TÀI KHOẢN</button>
+      </form>
+
+      <div class="auth-footer">
+        <button id="btn-continue-guest" class="btn-secondary full" type="button">Tiếp tục chơi chế độ Khách</button>
       </div>
     </div>
   </div>
@@ -116,6 +252,9 @@
   <div id="hud" class="hidden">
     <!-- Top-Left Kill Feed -->
     <div id="kill-feed"></div>
+
+    <!-- Performance HUD (FPS + Ping) -->
+    <div id="perf-hud">FPS: 60</div>
 
     <!-- Top-Center Online Room Badge -->
     <div id="online-hud-badge" class="hidden">
@@ -150,6 +289,35 @@
       <div id="charge-label" class="hidden">FULL POWER!</div>
     </div>
 
+    <!-- AWP Optical Scope Overlay (Hero: Hawkeye) -->
+    <div id="awp-scope-overlay" class="hidden">
+      <div class="scope-vignette"></div>
+      <div class="scope-lens">
+        <svg class="scope-svg" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet">
+          <line x1="0" y1="200" x2="178" y2="200" stroke="#0f172a" stroke-width="2" />
+          <line x1="222" y1="200" x2="400" y2="200" stroke="#0f172a" stroke-width="2" />
+          <line x1="200" y1="0" x2="200" y2="178" stroke="#0f172a" stroke-width="2" />
+          <line x1="200" y1="222" x2="200" y2="400" stroke="#0f172a" stroke-width="2" />
+          <line x1="168" y1="200" x2="232" y2="200" stroke="#ef4444" stroke-width="1.2" opacity="0.85" />
+          <line x1="200" y1="168" x2="200" y2="232" stroke="#ef4444" stroke-width="1.2" opacity="0.85" />
+          <circle cx="200" cy="200" r="3.2" fill="#ef4444" />
+          <circle cx="200" cy="222" r="2" fill="#0f172a" />
+          <circle cx="200" cy="244" r="2" fill="#0f172a" />
+          <circle cx="200" cy="266" r="2" fill="#0f172a" />
+          <circle cx="178" cy="200" r="2" fill="#0f172a" />
+          <circle cx="222" cy="200" r="2" fill="#0f172a" />
+          <circle cx="200" cy="200" r="196" fill="none" stroke="#0f172a" stroke-width="5" />
+        </svg>
+        <div class="scope-hud-info">
+          <span class="scope-tag">AWP 3.0x</span>
+          <span id="scope-timer-text">6.0s</span>
+        </div>
+        <div class="scope-charge-track">
+          <div id="scope-charge-fill"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Bottom-Left Health & Rock Ammo -->
     <div id="status-panel">
       <div class="stat-row">
@@ -168,14 +336,71 @@
       </div>
     </div>
 
+    <!-- Active Skills Dock (Hero Skill F + Universal Empower Shift) -->
+    <div id="skills-dock">
+      <div id="skill-panel" class="skill-ready">
+        <div class="skill-top">
+          <span id="skill-icon" class="skill-icon">🛡️</span>
+          <div class="skill-meta">
+            <div id="skill-name" class="skill-name">Lá Chắn Năng Lượng</div>
+            <div id="skill-status-text" class="skill-status-text">SẴN SÀNG</div>
+          </div>
+          <kbd class="skill-key">F</kbd>
+        </div>
+        <div class="skill-bar-track">
+          <div id="skill-bar-fill"></div>
+        </div>
+      </div>
+
+      <div id="empower-panel" class="skill-ready">
+        <div class="skill-top">
+          <span class="skill-icon">🔥</span>
+          <div class="skill-meta">
+            <div class="skill-name">Cường Hóa Đòn Đánh</div>
+            <div id="empower-status-text" class="skill-status-text">SẴN SÀNG</div>
+          </div>
+          <kbd class="skill-key">SHIFT</kbd>
+        </div>
+        <div class="skill-bar-track">
+          <div id="empower-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+
     <!-- Bottom-Center Controls Ribbon -->
     <div id="controls-bar">
-      <b>WASD</b> Chạy · <b>Space</b> Nhảy · <b>C/Ctrl</b> Nấp · <b>Q/E</b> Peek · <b>V</b> Đổi vai · <b>Giữ Chuột Trái</b> Ném đá · <b>Chuột Phải</b> Hủy · <b>F1</b> Debug/Anim · <b>ESC</b> Menu
+      <b>WASD</b> Chạy · <b>Space</b> Nhảy · <b>C/Ctrl</b> Nấp · <b>Q/E</b> Peek · <b>V</b> Đổi vai · <b>F</b> Kỹ năng · <b>Shift</b> Cường hóa · <b>Giữ Chuột Trái</b> Ném đá · <b>T/Enter</b> Chat · <b>1-4</b> Emote · <b>P/ESC</b> Tạm dừng
+    </div>
+
+    <!-- Bottom-Right Chat & Quick Emotes -->
+    <div id="chat-box">
+      <div id="chat-messages"></div>
+      <div id="chat-emotes"></div>
+      <div id="chat-input-row" class="hidden">
+        <input id="chat-input" type="text" maxlength="120" placeholder="Nhắn tin... (Enter gửi, Esc đóng)" />
+        <button id="btn-chat-send" type="button">Gửi</button>
+        <button id="btn-chat-close" type="button" title="Đóng chat (Esc)">✕</button>
+      </div>
     </div>
 
     <!-- Click-to-resume pointer lock hint -->
     <div id="pointer-prompt" class="hidden">
-      Nhấn chuột vào màn hình để khóa góc nhìn TPS (hoặc nhấn <b>ESC</b> mở Menu)
+      Nhấn chuột vào màn hình để khóa góc nhìn TPS (hoặc nhấn <b>ESC / P</b> mở Menu Tạm Dừng)
+    </div>
+
+    <!-- Pause Overlay (ESC / P) -->
+    <div id="pause-overlay" class="overlay hidden">
+      <div class="pause-card">
+        <div class="pill pill-accent">TẠM DỪNG</div>
+        <h2>MENU TRONG TRẬN</h2>
+        <div class="pause-actions">
+          <button id="btn-pause-resume" class="btn-primary">▶ TIẾP TỤC CHƠI</button>
+          <button id="btn-pause-settings" class="btn-secondary">⚙️ CÀI ĐẶT</button>
+          <button id="btn-pause-restart" class="btn-secondary">↻ CHƠI LẠI VÁN</button>
+          <button id="btn-pause-guide" class="btn-secondary">❓ HƯỚNG DẪN PHÍM</button>
+          <button id="btn-pause-lobby" class="btn-secondary danger">🏠 THOÁT VỀ SẢNH</button>
+        </div>
+      </div>
     </div>
 
     <!-- Respawn / KO Banner -->
@@ -191,6 +416,7 @@
         <div class="pill pill-accent">KẾT THÚC VÁN ĐẤU</div>
         <h2 id="victory-winner">PLAYER 1 CHIẾN THẮNG!</h2>
         <div id="victory-table"></div>
+        <div id="victory-rewards" class="victory-rewards hidden"></div>
         <div class="lobby-actions">
           <button id="btn-play-again" class="btn-primary">CHƠI VÁN MỚI (R)</button>
           <button id="btn-back-lobby" class="btn-secondary">VỀ MÀN CHỌN NHÂN VẬT</button>

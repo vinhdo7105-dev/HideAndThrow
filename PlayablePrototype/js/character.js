@@ -134,7 +134,22 @@ export class StylizedCharacter {
     this.name = config.name;
     this.isBot = !!config.isBot;
     this.numberLabel = config.numberLabel || 1;
+    this.heroId = config.heroId || "aegis";
     this.preset = { ...config.preset };
+
+    // Hero Skill State
+    this.shieldTimer = 0;
+    this.skillCooldown = 0;
+    this.skillMaxCooldown = 0;
+    this.scopeActive = false;
+    this.scopeTimer = 0;
+    this.markPos = null;
+    this.markTimer = 0;
+
+    // Universal Attack Empowerment State
+    this.empowerTimer = 0;
+    this.empowerCooldown = 0;
+    this.empowerMaxCooldown = 0;
 
     // Gameplay State
     this.position = new THREE.Vector3(0, 0, 0);
@@ -218,6 +233,25 @@ export class StylizedCharacter {
     this.blobShadow.position.y = 0.02;
     this.root.add(this.blobShadow);
 
+    // 3D Energy Shield Dome (Hero: Aegis)
+    const shieldGeo = new THREE.IcosahedronGeometry(0.95, 2);
+    this.shieldMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.shieldMesh = new THREE.Mesh(shieldGeo, this.shieldMat);
+    this.shieldMesh.position.y = 0.88;
+    this.shieldMesh.visible = false;
+    const shieldWire = new THREE.Mesh(
+      new THREE.IcosahedronGeometry(0.96, 1),
+      new THREE.MeshBasicMaterial({ color: 0xe0f2fe, wireframe: true, transparent: true, opacity: 0.55 })
+    );
+    this.shieldMesh.add(shieldWire);
+    this.root.add(this.shieldMesh);
+
     this.faceCanvas = document.createElement("canvas");
     this.faceCanvas.width = 256;
     this.faceCanvas.height = 256;
@@ -254,6 +288,15 @@ export class StylizedCharacter {
     this.headPivot.add(headMesh);
     this.headMesh = headMesh;
 
+    // 3D AWP Scope Glint (Hero: Hawkeye)
+    this.scopeGlint = new THREE.Mesh(
+      new THREE.SphereGeometry(0.065, 10, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfef08a })
+    );
+    this.scopeGlint.position.set(0, 0.16, 0.28);
+    this.scopeGlint.visible = false;
+    this.headPivot.add(this.scopeGlint);
+
     // Arms & Spherical Stylized Hands (Character faces +Z => Right is -X, Left is +X)
     this.leftArmPivot.position.set(0.30, 0.48, 0);
     this.rightArmPivot.position.set(-0.30, 0.48, 0);
@@ -286,6 +329,22 @@ export class StylizedCharacter {
         this.heldRock.position.set(0, -0.44, 0.08);
         this.heldRock.castShadow = true;
         pivot.add(this.heldRock);
+
+        // Universal Attack Empowerment Hand Aura
+        this.empowerAura = new THREE.Group();
+        this.empowerAura.position.set(0, -0.44, 0.08);
+        this.empowerAura.visible = false;
+        const auraRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.19, 0.028, 8, 20),
+          new THREE.MeshBasicMaterial({ color: 0xff595e, transparent: true, opacity: 0.85 })
+        );
+        const auraCore = new THREE.Mesh(
+          new THREE.IcosahedronGeometry(0.22, 0),
+          new THREE.MeshBasicMaterial({ color: 0xffca3a, wireframe: true, transparent: true, opacity: 0.65 })
+        );
+        this.empowerAura.add(auraRing);
+        this.empowerAura.add(auraCore);
+        pivot.add(this.empowerAura);
       }
     };
     buildArm(this.leftArmPivot, false);
@@ -446,8 +505,11 @@ export class StylizedCharacter {
     this.throwCooldown = this.constants.rock.throwCooldownSec;
   }
 
-  applyDamage(dmg, attacker, knockDir, isHeadshot) {
+  applyDamage(dmg, attacker, knockDir, isHeadshot, knockMult = 1.0) {
     if (!this.alive || this.spawnProtection > 0) return { hit: false, eliminated: false };
+    if (this.shieldTimer > 0) {
+      return { hit: false, eliminated: false, blockedByShield: true };
+    }
     this.health = Math.max(0, this.health - dmg);
     this.hitFlashTimer = 0.18;
     this.hitFaceTimer = 0.45;
@@ -455,7 +517,7 @@ export class StylizedCharacter {
     this.squashVel = 1.5;
 
     // Knockback impulse
-    const k = this.constants.rock.knockbackImpulseMps;
+    const k = this.constants.rock.knockbackImpulseMps * knockMult;
     this.velocity.x += knockDir.x * k;
     this.velocity.z += knockDir.z * k;
     if (this.onGround) {
@@ -467,6 +529,7 @@ export class StylizedCharacter {
       this.alive = false;
       this.isCharging = false;
       this.chargeAlpha = 0;
+      this.empowerTimer = 0;
       this.respawnTimer = this.constants.match.respawnDelaySec;
       this.deaths += 1;
       this.lastAttackerName = attacker ? attacker.name : "Arena";
@@ -494,6 +557,17 @@ export class StylizedCharacter {
     this.chargeAlpha = 0;
     this.respawnTimer = 0;
     this.spawnProtection = this.constants.match.spawnProtectionSec;
+    this.shieldTimer = 0;
+    this.skillCooldown = 0;
+    this.skillMaxCooldown = 0;
+    this.scopeActive = false;
+    this.scopeTimer = 0;
+    this.markPos = null;
+    this.markTimer = 0;
+    this.empowerTimer = 0;
+    this.empowerCooldown = 0;
+    this.empowerMaxCooldown = 0;
+    this._empowerActiveFlag = false;
     this.koTilt = 0;
     this.squashZ = 1.18;
     this.squashVel = -1.2;
@@ -503,16 +577,25 @@ export class StylizedCharacter {
   updatePhysics(dt, moveDirWorld, arena) {
     if (this.throwCooldown > 0) this.throwCooldown = Math.max(0, this.throwCooldown - dt);
     if (this.spawnProtection > 0) this.spawnProtection = Math.max(0, this.spawnProtection - dt);
+    if (this.shieldTimer > 0) this.shieldTimer = Math.max(0, this.shieldTimer - dt);
+    if (this.skillCooldown > 0) this.skillCooldown = Math.max(0, this.skillCooldown - dt);
+    if (this.scopeTimer > 0) this.scopeTimer = Math.max(0, this.scopeTimer - dt);
+    if (this.markTimer > 0) this.markTimer = Math.max(0, this.markTimer - dt);
+    if (this.empowerTimer > 0) this.empowerTimer = Math.max(0, this.empowerTimer - dt);
+    if (this.empowerCooldown > 0) this.empowerCooldown = Math.max(0, this.empowerCooldown - dt);
 
     if (!this.alive) {
       this.respawnTimer = Math.max(0, this.respawnTimer - dt);
       return;
     }
 
-    // Target speed respects crouch & charging throw
+    // Target speed respects crouch, scope & charging throw
     let maxSpeed = this.crouching
       ? this.constants.player.crouchSpeedMps
       : this.constants.player.walkSpeedMps;
+    if (this.scopeActive) {
+      maxSpeed *= 0.58;
+    }
     if (this.isCharging) {
       maxSpeed *= this.constants.player.chargeMoveSpeedMultiplier;
     }
@@ -584,9 +667,22 @@ export class StylizedCharacter {
       this.scaleRoot.rotation.set(this.koTilt, 0, 0.2);
       this.pelvisPivot.position.y = 0.25;
       this.heldRock.visible = false;
+      this.empowerAura.visible = false;
+      this.shieldMesh.visible = false;
+      this.scopeGlint.visible = false;
       return;
     }
     this.scaleRoot.rotation.set(0, 0, 0);
+
+    // Shield dome & AWP scope glint visuals
+    if (this.shieldTimer > 0) {
+      this.shieldMesh.visible = true;
+      this.shieldMesh.rotation.y += dt * 1.4;
+      this.shieldMat.opacity = 0.22 + Math.sin(performance.now() * 0.01) * 0.07;
+    } else {
+      this.shieldMesh.visible = false;
+    }
+    this.scopeGlint.visible = !!this.scopeActive;
 
     // Hit flash & spawn protection blink
     if (this.hitFlashTimer > 0) {
@@ -703,11 +799,26 @@ export class StylizedCharacter {
     }
     this.rightArmPivot.rotation.set(rightArmPitch, 0, rightArmRoll);
 
-    // Held rock visual indicator & Full-Power glow
+    // Held rock visual indicator, Full-Power glow & Universal Empower Aura
+    const isEmpowered = this.empowerTimer > 0;
+    this.empowerAura.visible = this.alive && isEmpowered;
+    if (isEmpowered) {
+      this.empowerAura.rotation.z += dt * 6.0;
+      this.empowerAura.rotation.x += dt * 4.0;
+      const pulse = 1.0 + Math.sin(performance.now() * 0.016) * 0.14;
+      this.empowerAura.scale.setScalar(pulse);
+    }
+
     this.heldRock.visible = this.alive && (this.rocks > 0 || showcaseOverride === "charge");
-    const rockScale = THREE.MathUtils.lerp(1.0, 1.28, effectiveCharge);
+    const rockScale = THREE.MathUtils.lerp(1.0, 1.28, effectiveCharge) * (isEmpowered ? 1.22 : 1.0);
     this.heldRock.scale.setScalar(rockScale);
     const fullPower = effectiveCharge >= this.constants.rock.fullChargeThreshold;
-    this.heldRockMat.emissiveIntensity = fullPower ? 0.65 : effectiveCharge * 0.25;
+    if (isEmpowered) {
+      this.heldRockMat.emissive.set("#FF595E");
+      this.heldRockMat.emissiveIntensity = 0.95;
+    } else {
+      this.heldRockMat.emissive.set("#FF9F1C");
+      this.heldRockMat.emissiveIntensity = fullPower ? 0.65 : effectiveCharge * 0.25;
+    }
   }
 }

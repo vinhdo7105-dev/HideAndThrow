@@ -22,3 +22,6 @@ UE5Project/*.opensdf
 UE5Project/*.sdf
 UE5Project/*.VC.db
 UE5Project/*.VC.opendb
+
+# Local auth database
+*.db
