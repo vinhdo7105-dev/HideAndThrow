@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hide &amp; Throw — Stylized 4P Cover Arena (v1 Prototype)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="canvas-root"></div>
+
+  <!-- Projected 3D overhead nameplates (hidden automatically when target is behind cover!) -->
+  <div id="nameplate-layer"></div>
+
+  <!-- Floating Combat Popups (Headshot / Power Throw / Damage) -->
+  <div id="popup-layer"></div>
+
+  <!-- Start / Avatar Lobby Overlay -->
+  <div id="lobby-overlay" class="overlay visible">
+    <div class="lobby-card">
+      <div class="badge-row">
+        <span class="pill pill-accent">v1 PLAYABLE PROTOTYPE</span>
+        <span class="pill">4-PLAYER FFA · CS SOLO COVER MAP</span>
+      </div>
+      <h1>HIDE <span class="amp">&amp;</span> THROW</h1>
+      <p class="subtitle">
+        Art tối giản + Animation 60 FPS lai Procedural kiểu <strong>just volleyball</strong>.
+        Nấp sau thùng, lấp ló <code>Q/E</code>, nhặt đá trên sân và gồng lực ném hạ đối thủ!
+      </p>
+
+      <div class="mode-tabs">
+        <button id="tab-offline" class="mode-tab active">Chơi với Bot (Offline)</button>
+        <button id="tab-online" class="mode-tab">Chơi Online (Tối đa 4P)</button>
+      </div>
+
+      <div class="custom-grid">
+        <div class="custom-block">
+          <label>Màu nhân vật</label>
+          <div id="color-swatches" class="swatch-row"></div>
+        </div>
+        <div class="custom-block">
+          <label>Phụ kiện đầu</label>
+          <div id="hat-buttons" class="chip-row"></div>
+        </div>
+      </div>
+
+      <!-- Offline Bot Settings -->
+      <div id="panel-offline" class="custom-grid">
+        <div class="custom-block">
+          <label>Số Bot AI (tổng tối đa 4 người)</label>
+          <div id="bot-count-buttons" class="chip-row">
+            <button class="chip" data-bots="1">1 Bot (2P)</button>
+            <button class="chip" data-bots="2">2 Bot (3P)</button>
+            <button class="chip active" data-bots="3">3 Bot (4P)</button>
+          </div>
+        </div>
+        <div class="custom-block">
+          <label>Độ khó Bot AI</label>
+          <div id="difficulty-buttons" class="chip-row">
+            <button class="chip" data-diff="chill">Thư giãn</button>
+            <button class="chip active" data-diff="normal">Tiêu chuẩn</button>
+            <button class="chip" data-diff="sharp">Căng thẳng</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Online Multiplayer Settings -->
+      <div id="panel-online" class="custom-grid hidden">
+        <div class="online-row-2">
+          <div class="custom-block">
+            <label>Tên người chơi</label>
+            <input id="input-player-name" class="text-input" type="text" maxlength="16" value="Player 1" placeholder="Tên của bạn..." />
+          </div>
+          <div class="custom-block">
+            <label>Mã phòng</label>
+            <div class="input-with-btn">
+              <input id="input-room-code" class="text-input uppercase" type="text" maxlength="12" value="SOLO" placeholder="VD: SOLO" />
+              <button id="btn-random-room" class="mini-btn" title="Tạo mã phòng ngẫu nhiên">🎲</button>
+            </div>
+          </div>
+        </div>
+        <div class="custom-block">
+          <label>Địa chỉ Server (LAN / Link Tunnel / Cloud)</label>
+          <input id="input-server-url" class="text-input" type="text" placeholder="http://127.0.0.1:8765" />
+          <div id="lan-hint" class="lan-hint">Đang kiểm tra địa chỉ LAN...</div>
+        </div>
+        <div class="online-tools">
+          <button id="btn-copy-invite" class="btn-secondary">COPY LINK MỜI BẠN</button>
+        </div>
+        <div id="online-status" class="online-status hidden"></div>
+      </div>
+
+      <div id="actions-offline" class="lobby-actions">
+        <button id="btn-play" class="btn-primary">CHƠI NGAY (LOCK CHUỘT)</button>
+        <button id="btn-showcase" class="btn-secondary">NGẮM ART &amp; ANIMATION</button>
+      </div>
+
+      <div id="actions-online" class="lobby-actions hidden">
+        <button id="btn-play-online" class="btn-primary">VÀO PHÒNG ONLINE</button>
+      </div>
+
+      <div class="mini-controls">
+        <span><b>WASD</b> Di chuyển</span>
+        <span><b>Space</b> Nhảy</span>
+        <span><b>C / Ctrl</b> Cúi nấp</span>
+        <span><b>Q / E</b> Nghiêng Peek</span>
+        <span><b>V</b> Đổi vai</span>
+        <span><b>Giữ LMB</b> Gồng &amp; Ném đá</span>
+        <span><b>RMB</b> Hủy ném</span>
+        <span><b>F1</b> Bảng tinh chỉnh</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- In-Match HUD -->
+  <div id="hud" class="hidden">
+    <!-- Top-Left Kill Feed -->
+    <div id="kill-feed"></div>
+
+    <!-- Top-Center Online Room Badge -->
+    <div id="online-hud-badge" class="hidden">
+      <span class="online-dot"></span>
+      <span id="online-hud-text">ONLINE · PHÒNG SOLO · 1/4</span>
+      <button id="btn-hud-copy-invite" class="hud-copy-btn">Copy Link Mời</button>
+    </div>
+
+    <!-- Top-Right 4P FFA Scoreboard -->
+    <div id="scoreboard">
+      <div class="sb-header">
+        <span>FFA ARENA</span>
+        <span id="sb-target">FIRST TO 10</span>
+      </div>
+      <div id="sb-rows"></div>
+    </div>
+
+    <!-- Center Crosshair, Charge Ring, Hitmarker & Alerts -->
+    <div id="reticle-wrap">
+      <svg id="charge-svg" viewBox="0 0 80 80" width="80" height="80">
+        <circle class="ring-bg" cx="40" cy="40" r="24" />
+        <circle id="charge-ring" class="ring-fg" cx="40" cy="40" r="24" />
+      </svg>
+      <div id="crosshair">
+        <span class="ch-arm ch-top"></span>
+        <span class="ch-arm ch-bottom"></span>
+        <span class="ch-arm ch-left"></span>
+        <span class="ch-arm ch-right"></span>
+        <span class="ch-dot"></span>
+      </div>
+      <div id="hitmarker"></div>
+      <div id="charge-label" class="hidden">FULL POWER!</div>
+    </div>
+
+    <!-- Bottom-Left Health & Rock Ammo -->
+    <div id="status-panel">
+      <div class="stat-row">
+        <span class="stat-label">HP</span>
+        <div id="hp-pips" class="pip-group"></div>
+      </div>
+      <div class="stat-row">
+        <span class="stat-label">ĐÁ</span>
+        <div id="rock-pips" class="pip-group"></div>
+        <span id="rock-hint" class="rock-hint hidden">Hết đá! Chạy tới bãi đá phát sáng</span>
+      </div>
+      <div class="stance-badges">
+        <span id="badge-crouch" class="stance-badge">CÚI NẤP</span>
+        <span id="badge-peek" class="stance-badge">PEEK</span>
+        <span id="badge-shield" class="stance-badge">BẤT TỬ SPAWN</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Center Controls Ribbon -->
+    <div id="controls-bar">
+      <b>WASD</b> Chạy · <b>Space</b> Nhảy · <b>C/Ctrl</b> Nấp · <b>Q/E</b> Peek · <b>V</b> Đổi vai · <b>Giữ Chuột Trái</b> Ném đá · <b>Chuột Phải</b> Hủy · <b>F1</b> Debug/Anim · <b>ESC</b> Menu
+    </div>
+
+    <!-- Click-to-resume pointer lock hint -->
+    <div id="pointer-prompt" class="hidden">
+      Nhấn chuột vào màn hình để khóa góc nhìn TPS (hoặc nhấn <b>ESC</b> mở Menu)
+    </div>
+
+    <!-- Respawn / KO Banner -->
+    <div id="respawn-banner" class="hidden">
+      <div class="respawn-title">BỊ HẠ GỤC!</div>
+      <div id="respawn-by" class="respawn-sub"></div>
+      <div id="respawn-countdown" class="respawn-timer">Hồi sinh sau 3.0s</div>
+    </div>
+
+    <!-- Match Victory Overlay -->
+    <div id="victory-overlay" class="overlay hidden">
+      <div class="victory-card">
+        <div class="pill pill-accent">KẾT THÚC VÁN ĐẤU</div>
+        <h2 id="victory-winner">PLAYER 1 CHIẾN THẮNG!</h2>
+        <div id="victory-table"></div>
+        <div class="lobby-actions">
+          <button id="btn-play-again" class="btn-primary">CHƠI VÁN MỚI (R)</button>
+          <button id="btn-back-lobby" class="btn-secondary">VỀ MÀN CHỌN NHÂN VẬT</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Art & Animation Showcase / Debug Drawer (Toggle F1) -->
+  <div id="debug-drawer" class="hidden">
+    <div class="debug-header">
+      <span>ART &amp; ANIMATION INSPECTOR (F1)</span>
+      <button id="btn-close-debug" class="icon-btn">✕</button>
+    </div>
+    <div class="debug-body">
+      <div class="debug-row">
+        <label>Chế độ Camera</label>
+        <div class="chip-row">
+          <button id="btn-mode-tps" class="chip active">TPS Chơi</button>
+          <button id="btn-mode-orbit" class="chip">Ngắm 360°</button>
+        </div>
+      </div>
+      <div class="debug-row">
+        <label>Thử nhanh Animation Procedural</label>
+        <div class="chip-row wrap">
+          <button class="chip anim-test-btn" data-anim="idle">Idle</button>
+          <button class="chip anim-test-btn" data-anim="run">Chạy + Lean</button>
+          <button class="chip anim-test-btn" data-anim="crouch">Cúi nấp</button>
+          <button class="chip anim-test-btn" data-anim="peekL">Peek Trái</button>
+          <button class="chip anim-test-btn" data-anim="peekR">Peek Phải</button>
+          <button class="chip anim-test-btn" data-anim="charge">Gồng ném</button>
+          <button class="chip anim-test-btn" data-anim="throw">Vung ném</button>
+          <button class="chip anim-test-btn" data-anim="jump">Nhảy Squash</button>
+        </div>
+      </div>
+      <div class="debug-row">
+        <label>Tốc độ ném tối đa: <span id="val-max-speed">26.5</span> m/s</label>
+        <input id="slider-max-speed" type="range" min="16" max="36" step="0.5" value="26.5" />
+      </div>
+      <div class="debug-row">
+        <label>Trọng lực đá: <span id="val-gravity">16.0</span> m/s²</label>
+        <input id="slider-gravity" type="range" min="8" max="26" step="0.5" value="16.0" />
+      </div>
+      <div class="debug-row">
+        <button id="btn-debug-restart" class="btn-secondary full">Reset ván đấu ngay</button>
+      </div>
+      <div id="debug-fps" class="debug-fps">FPS: -- | Bots: 3 | Rocks: 0</div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

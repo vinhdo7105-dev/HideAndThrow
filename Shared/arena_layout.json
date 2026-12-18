@@ -1,0 +1,70 @@
+{
+  "arenaName": "L_ArenaSolo",
+  "description": "Symmetrical 28m x 28m CS-solo inspired hide-and-throw arena with crouch-height walls, high peek crates, central rock quarry, 4 protected corner spawns, and 10 rock piles.",
+  "coordinateConvention": {
+    "units": "meters",
+    "threejs": "X=right, Y=up, Z=forward",
+    "ue5": "X_cm = x * 100, Y_cm = z * 100, Z_cm = y * 100"
+  },
+  "bounds": {
+    "width": 28.0,
+    "depth": 28.0,
+    "wallHeight": 3.4,
+    "wallThickness": 0.9
+  },
+  "spawns": [
+    { "id": "Spawn_NW", "x": -11.2, "y": 0.0, "z": -11.2, "yawDeg": 45 },
+    { "id": "Spawn_NE", "x": 11.2,  "y": 0.0, "z": -11.2, "yawDeg": 135 },
+    { "id": "Spawn_SW", "x": -11.2, "y": 0.0, "z": 11.2,  "yawDeg": -45 },
+    { "id": "Spawn_SE", "x": 11.2,  "y": 0.0, "z": 11.2,  "yawDeg": -135 }
+  ],
+  "coverObjects": [
+    { "id": "Center_Platform", "kind": "platform", "coverType": "step", "material": "centerPlatform", "x": 0.0, "y": 0.22, "z": 0.0, "sx": 3.0, "sy": 0.44, "sz": 3.0 },
+
+    { "id": "Center_Pillar_NW", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": -3.8, "y": 1.25, "z": -3.8, "sx": 1.5, "sy": 2.5, "sz": 1.5 },
+    { "id": "Center_Pillar_NE", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": 3.8,  "y": 1.25, "z": -3.8, "sx": 1.5, "sy": 2.5, "sz": 1.5 },
+    { "id": "Center_Pillar_SW", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": -3.8, "y": 1.25, "z": 3.8,  "sx": 1.5, "sy": 2.5, "sz": 1.5 },
+    { "id": "Center_Pillar_SE", "kind": "pillar", "coverType": "high", "material": "centerPillar", "x": 3.8,  "y": 1.25, "z": 3.8,  "sx": 1.5, "sy": 2.5, "sz": 1.5 },
+
+    { "id": "Mid_Wall_N", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 0.0,  "y": 0.56, "z": -5.8, "sx": 3.6, "sy": 1.12, "sz": 0.65 },
+    { "id": "Mid_Wall_S", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 0.0,  "y": 0.56, "z": 5.8,  "sx": 3.6, "sy": 1.12, "sz": 0.65 },
+    { "id": "Mid_Wall_W", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": -5.8, "y": 0.56, "z": 0.0,  "sx": 0.65, "sy": 1.12, "sz": 3.6 },
+    { "id": "Mid_Wall_E", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 5.8,  "y": 0.56, "z": 0.0,  "sx": 0.65, "sy": 1.12, "sz": 3.6 },
+
+    { "id": "Spawn_Wall_NW", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": -8.2, "y": 0.56, "z": -8.2, "sx": 2.8, "sy": 1.12, "sz": 0.68 },
+    { "id": "Spawn_Wall_NE", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 8.2,  "y": 0.56, "z": -8.2, "sx": 2.8, "sy": 1.12, "sz": 0.68 },
+    { "id": "Spawn_Wall_SW", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": -8.2, "y": 0.56, "z": 8.2,  "sx": 2.8, "sy": 1.12, "sz": 0.68 },
+    { "id": "Spawn_Wall_SE", "kind": "wall", "coverType": "low", "material": "coverConcrete", "x": 8.2,  "y": 0.56, "z": 8.2,  "sx": 2.8, "sy": 1.12, "sz": 0.68 },
+
+    { "id": "Corner_Crate_NW", "kind": "crate", "coverType": "high", "material": "crateWood", "x": -11.0, "y": 1.08, "z": -6.3, "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Corner_Crate_NE", "kind": "crate", "coverType": "high", "material": "crateWood", "x": 11.0,  "y": 1.08, "z": -6.3, "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Corner_Crate_SW", "kind": "crate", "coverType": "high", "material": "crateWood", "x": -11.0, "y": 1.08, "z": 6.3,  "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Corner_Crate_SE", "kind": "crate", "coverType": "high", "material": "crateWood", "x": 11.0,  "y": 1.08, "z": 6.3,  "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+
+    { "id": "Lane_Crate_N_High", "kind": "crate", "coverType": "high", "material": "crateWood", "x": -1.0, "y": 1.08, "z": -10.5, "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Lane_Crate_N_Low",  "kind": "crate", "coverType": "low",  "material": "crateWoodDark", "x": 0.72, "y": 0.56, "z": -10.5, "sx": 1.5, "sy": 1.12, "sz": 1.5 },
+
+    { "id": "Lane_Crate_S_High", "kind": "crate", "coverType": "high", "material": "crateWood", "x": 1.0,  "y": 1.08, "z": 10.5, "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Lane_Crate_S_Low",  "kind": "crate", "coverType": "low",  "material": "crateWoodDark", "x": -0.72, "y": 0.56, "z": 10.5, "sx": 1.5, "sy": 1.12, "sz": 1.5 },
+
+    { "id": "Lane_Crate_W_High", "kind": "crate", "coverType": "high", "material": "crateWood", "x": -10.5, "y": 1.08, "z": 1.0, "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Lane_Crate_W_Low",  "kind": "crate", "coverType": "low",  "material": "crateWoodDark", "x": -10.5, "y": 0.56, "z": -0.72, "sx": 1.5, "sy": 1.12, "sz": 1.5 },
+
+    { "id": "Lane_Crate_E_High", "kind": "crate", "coverType": "high", "material": "crateWood", "x": 10.5, "y": 1.08, "z": -1.0, "sx": 1.65, "sy": 2.16, "sz": 1.65 },
+    { "id": "Lane_Crate_E_Low",  "kind": "crate", "coverType": "low",  "material": "crateWoodDark", "x": 10.5, "y": 0.56, "z": 0.72, "sx": 1.5, "sy": 1.12, "sz": 1.5 }
+  ],
+  "rockPiles": [
+    { "id": "Rock_NW", "x": -9.4, "y": 0.0, "z": -9.9, "rocksGranted": 2, "isCenter": false },
+    { "id": "Rock_NE", "x": 9.4,  "y": 0.0, "z": -9.9, "rocksGranted": 2, "isCenter": false },
+    { "id": "Rock_SW", "x": -9.4, "y": 0.0, "z": 9.9,  "rocksGranted": 2, "isCenter": false },
+    { "id": "Rock_SE", "x": 9.4,  "y": 0.0, "z": 9.9,  "rocksGranted": 2, "isCenter": false },
+
+    { "id": "Rock_N",  "x": 0.0,  "y": 0.0, "z": -8.2, "rocksGranted": 2, "isCenter": false },
+    { "id": "Rock_S",  "x": 0.0,  "y": 0.0, "z": 8.2,  "rocksGranted": 2, "isCenter": false },
+    { "id": "Rock_W",  "x": -8.2, "y": 0.0, "z": 0.0,  "rocksGranted": 2, "isCenter": false },
+    { "id": "Rock_E",  "x": 8.2,  "y": 0.0, "z": 0.0,  "rocksGranted": 2, "isCenter": false },
+
+    { "id": "Rock_Center_L", "x": -0.75, "y": 0.44, "z": 0.0, "rocksGranted": 3, "isCenter": true },
+    { "id": "Rock_Center_R", "x": 0.75,  "y": 0.44, "z": 0.0, "rocksGranted": 3, "isCenter": true }
+  ]
+}

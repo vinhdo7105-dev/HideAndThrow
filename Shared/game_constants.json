@@ -1,0 +1,118 @@
+{
+  "version": "1.0.0",
+  "projectName": "HideAndThrow",
+  "displayName": "Hide & Throw",
+  "match": {
+    "maxPlayers": 4,
+    "mode": "FreeForAll",
+    "targetScore": 10,
+    "respawnDelaySec": 3.0,
+    "spawnProtectionSec": 1.2,
+    "fillEmptySlotsWithBots": true
+  },
+  "player": {
+    "maxHealth": 3,
+    "walkSpeedMps": 6.4,
+    "crouchSpeedMps": 3.5,
+    "chargeMoveSpeedMultiplier": 0.68,
+    "jumpVelocityMps": 6.8,
+    "gravityMps2": 18.5,
+    "standingHeightM": 1.65,
+    "crouchingHeightM": 1.0,
+    "capsuleRadiusM": 0.36,
+    "headHitboxRadiusM": 0.27,
+    "peekOffsetM": 0.58,
+    "peekLeanDeg": 24.0
+  },
+  "rock": {
+    "maxCarry": 3,
+    "startingRocks": 1,
+    "pickupRadiusM": 1.55,
+    "pileRespawnSec": 5.0,
+    "centerPileRespawnSec": 3.5,
+    "minChargeTimeSec": 0.0,
+    "maxChargeTimeSec": 0.85,
+    "fullChargeThreshold": 0.85,
+    "minThrowSpeedMps": 12.5,
+    "maxThrowSpeedMps": 26.5,
+    "throwGravityMps2": 16.0,
+    "rockRadiusM": 0.14,
+    "maxBounces": 1,
+    "bounceRestitution": 0.48,
+    "baseDamage": 1,
+    "fullChargeBonusDamage": 1,
+    "headshotBonusDamage": 1,
+    "knockbackImpulseMps": 5.5,
+    "hitStopSec": 0.035,
+    "throwCooldownSec": 0.32
+  },
+  "camera": {
+    "tpsDistanceM": 3.55,
+    "tpsHeightM": 1.68,
+    "tpsCrouchHeightM": 1.15,
+    "tpsShoulderOffsetM": 0.62,
+    "defaultFovDeg": 72,
+    "chargeFovDeg": 60,
+    "minPitchDeg": -42,
+    "maxPitchDeg": 55
+  },
+  "palette": {
+    "skyTop": "#7FD3FF",
+    "skyHorizon": "#DFF5FF",
+    "sunColor": "#FFF5DE",
+    "floorBase": "#F2DFC4",
+    "floorAccent": "#E3C8A0",
+    "laneLine": "#FFFFFF",
+    "boundaryWall": "#475569",
+    "boundaryTrim": "#F97316",
+    "crateWood": "#D98245",
+    "crateWoodDark": "#B45D26",
+    "coverConcrete": "#8C9AAB",
+    "coverConcreteTop": "#CBD5E1",
+    "centerPillar": "#5C738A",
+    "centerPlatform": "#DCE4EE",
+    "rockColor": "#7A828E",
+    "rockHighlight": "#FFD166",
+    "arcNormal": "#FFFFFF",
+    "arcFullCharge": "#FF9F1C",
+    "arcTargetHit": "#EF476F",
+    "avatars": [
+      {
+        "id": 0,
+        "name": "Coral",
+        "shirt": "#FF595E",
+        "shorts": "#2B2D42",
+        "skin": "#FFD6B8",
+        "accent": "#FFCA3A",
+        "hat": "headband"
+      },
+      {
+        "id": 1,
+        "name": "Cobalt",
+        "shirt": "#1982C4",
+        "shorts": "#1D3557",
+        "skin": "#F7C5A0",
+        "accent": "#8AC926",
+        "hat": "cap"
+      },
+      {
+        "id": 2,
+        "name": "Mint",
+        "shirt": "#06D6A0",
+        "shorts": "#264653",
+        "skin": "#E6B48F",
+        "accent": "#FFFFFF",
+        "hat": "spiky"
+      },
+      {
+        "id": 3,
+        "name": "Gold",
+        "shirt": "#FFCA3A",
+        "shorts": "#3A2E39",
+        "skin": "#FFDCC4",
+        "accent": "#FF595E",
+        "hat": "beanie"
+      }
+    ]
+  }
+}

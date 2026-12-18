@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+
+# OS / local shortcuts
+*.lnk
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Unreal Engine 5 generated/build files
+UE5Project/Binaries/
+UE5Project/DerivedDataCache/
+UE5Project/Intermediate/
+UE5Project/Saved/
+UE5Project/.vs/
+UE5Project/.vscode/
+UE5Project/*.sln
+UE5Project/*.suo
+UE5Project/*.opensdf
+UE5Project/*.sdf
+UE5Project/*.VC.db
+UE5Project/*.VC.opendb
